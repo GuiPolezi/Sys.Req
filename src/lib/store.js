@@ -22,7 +22,6 @@ const COLLECTIONS = [
   'clients',       // cadastro de clientes (registro de atendimentos)
   'cities',        // cadastro de cidades do grupo (campos "cidade" viram seleção)
   'slas',          // configurações de SLA (prazos por urgência/categoria)
-  'workflows',     // fluxos de trabalho (etapas que geram subtickets)
   'attendances',   // registro de atendimentos avulsos
   'notifications', // avisos por usuário
   'chatReads',     // leitura por canal do chat interno (inclui DMs)

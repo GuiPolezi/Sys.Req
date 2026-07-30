@@ -21,7 +21,6 @@ import Profile from './pages/Profile';
 import Notifications from './pages/Notifications';
 import Cities from './pages/Cities';
 import Slas from './pages/Slas';
-import Workflows from './pages/Workflows';
 import Attendances from './pages/Attendances';
 import Ranking from './pages/Ranking';
 import Audit from './pages/Audit';
@@ -74,7 +73,6 @@ export default function App() {
         {can.manageGroup(role) && <Route path="/systems" element={<Systems />} />}
         {can.manageGroup(role) && <Route path="/cities" element={<Cities />} />}
         {can.manageGroup(role) && <Route path="/slas" element={<Slas />} />}
-        {can.manageGroup(role) && <Route path="/workflows" element={<Workflows />} />}
         {can.viewReports(role) && <Route path="/ranking" element={<Ranking />} />}
         {can.viewReports(role) && <Route path="/audit" element={<Audit />} />}
         <Route path="*" element={<Navigate to="/" replace />} />

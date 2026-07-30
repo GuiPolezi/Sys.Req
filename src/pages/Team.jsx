@@ -190,7 +190,7 @@ function TeamOverview({ group, members, tecnicos, solicitantes, categories }) {
         <div className="stat"><div className="n">{members.length}</div><div className="l">Membros</div></div>
         <div className="stat"><div className="n">{tecnicos.length}</div><div className="l">Técnicos</div></div>
         <div className="stat"><div className="n">{solicitantes.length}</div><div className="l">Solicitantes</div></div>
-        <div className="stat"><div className="n" style={{ color: '#34B27A' }}>{online.length}</div><div className="l">Online agora</div></div>
+        <div className="stat"><div className="n" style={{ color: '#34C759' }}>{online.length}</div><div className="l">Online agora</div></div>
         <div className="stat"><div className="n">{attToday}</div><div className="l">Atendimentos hoje</div></div>
       </div>
 
@@ -267,7 +267,7 @@ function TeamOverview({ group, members, tecnicos, solicitantes, categories }) {
         <p className="muted small">Chamados em aberto atribuídos a cada um.</p>
         {load.every((d) => d.value === 0)
           ? <Empty>Nenhum chamado ativo atribuído.</Empty>
-          : <ColumnChart data={load} height={160} color="#7A74C9" />}
+          : <ColumnChart data={load} height={160} color="#BF5AF2" />}
       </div>
     </div>
   );
@@ -304,18 +304,12 @@ function PermissionsBlock({ group, user, bump }) {
           </select>
         </div>
         <div className="field" style={{ marginBottom: 0 }}>
-          <label>Alterar urgência do chamado</label>
-          <select value={perms.urgencyChange} onChange={(e) => change('urgencyChange', e.target.value)}>
-            <option value="owner">Responsável pelo chamado</option>
-            <option value="suporte">Somente o suporte</option>
-          </select>
-        </div>
-        <div className="field" style={{ marginBottom: 0 }}>
           <label>Atribuir chamados</label>
           <select value={perms.assignTickets} onChange={(e) => change('assignTickets', e.target.value)}>
             <option value="sup_ger">Suporte e gerentes</option>
             <option value="suporte">Somente o suporte</option>
           </select>
+          <div className="hint">A urgência é sempre gerida pelo suporte (fluxo padrão v0.0.6).</div>
         </div>
       </div>
     </div>
@@ -389,12 +383,12 @@ function MemberModal({ member, group, actor, onClose, bump }) {
           {isRequesterMember ? (
             <>
               <div className="stat"><div className="n">{stats.total}</div><div className="l">Chamados abertos</div></div>
-              <div className="stat"><div className="n" style={{ color: '#34B27A' }}>{stats.concluido}</div><div className="l">Concluídos</div></div>
+              <div className="stat"><div className="n" style={{ color: '#34C759' }}>{stats.concluido}</div><div className="l">Concluídos</div></div>
             </>
           ) : (
             <>
               <div className="stat"><div className="n">{stats.active}</div><div className="l">Ativos</div></div>
-              <div className="stat"><div className="n" style={{ color: '#34B27A' }}>{stats.finished}</div><div className="l">Finalizados</div></div>
+              <div className="stat"><div className="n" style={{ color: '#34C759' }}>{stats.finished}</div><div className="l">Finalizados</div></div>
             </>
           )}
         </div>

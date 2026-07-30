@@ -22,7 +22,7 @@ npm run lint     # oxlint
 
 | Login   | Papel        | O que faz                                                        |
 |---------|--------------|------------------------------------------------------------------|
-| `ana`   | Suporte      | Administração completa: grupos, categorias, sistemas, serviços, cidades, SLAs, workflows, membros, permissões, ranking, auditoria |
+| `ana`   | Suporte      | Administração completa: grupos, categorias, sistemas, serviços, cidades, SLAs, membros, permissões, ranking, auditoria + **triagem e validação** |
 | `bruno` | Dev          | Atende Desktop, pega chamados da fila, finaliza com **resumo da correção** |
 | `carla` | Dev          | Atende Web — tem um chamado **aguardando validação** do suporte   |
 | `davi`  | Solicitante  | Abre chamados (Itajubá), alerta de urgência, **avalia** chamados concluídos |
@@ -36,11 +36,11 @@ npm run lint     # oxlint
 Desde a **v0.0.5** o papel é **por grupo**, não por conta: todo mundo entra no grupo como
 **solicitante** (pelo código único ou por convite) e os técnicos promovem para dev/suporte
 na página **Equipe** — onde também se marcam **⭐ gerentes** e se configuram as
-**permissões do grupo** (exclusão de chamados, urgência, atribuição).
+**permissões do grupo** (exclusão de chamados, atribuição — a urgência é sempre do suporte).
 
-- **Suporte** — administra o grupo (categorias, sistemas, serviços, cidades, SLAs, workflows,
-  membros, permissões); faz a **triagem** e a **validação** de todos os chamados; atribui e
-  reabre chamados; ranking, auditoria e atendimentos avulsos.
+- **Suporte** — administra o grupo (categorias, sistemas, serviços, cidades, SLAs,
+  membros, permissões); faz a **triagem** e a **validação** de todos os chamados; é o único
+  que **altera a urgência**; atribui e reabre chamados; ranking, auditoria e atendimentos avulsos.
 - **Dev** — atende chamados **da sua categoria** (triados para ele ou pegos da fila),
   finaliza com **resumo da correção obrigatório** (vai à validação do suporte),
   solicita **análise técnica** ao suporte, ganha XP (gamificação).
@@ -71,7 +71,10 @@ na página **Equipe** — onde também se marcam **⭐ gerentes** e se configura
   pendentes, atendimentos dos últimos 7 dias); **FLUXO PADRÃO de chamados**: criação sem
   atribuição → **triagem do suporte** (assumir / dev da categoria / fila) → finalização do dev
   com **resumo obrigatório** → **validação do suporte** com **contador de rejeições** →
-  conclusão → **avaliação por estrelas** do solicitante.
+  conclusão → **avaliação por estrelas** do solicitante. **Workflows e subchamados removidos**
+  (o fluxo padrão é o único fluxo); **categoria travada pelo sistema** na abertura; **urgência
+  exclusiva do suporte**; redesign completo estilo **macOS** (superfícies sólidas, hairlines,
+  vidro fosco na barra/menus, paleta de sistema Apple, tipografia SF).
 
 ## Estrutura do código
 
@@ -79,15 +82,15 @@ na página **Equipe** — onde também se marcam **⭐ gerentes** e se configura
 docs/                 ← SISTEMA.md (documentação completa) + DESIGN.md (requisitos + UML)
 src/
 ├── lib/
-│   ├── store.js      ← ÚNICA camada de persistência (localStorage, 19 coleções)
-│   ├── domain.js     ← regras de negócio, permissões, SLA, workflows, auditoria, estatísticas
+│   ├── store.js      ← ÚNICA camada de persistência (localStorage, 18 coleções)
+│   ├── domain.js     ← regras de negócio, fluxo padrão, permissões, SLA, auditoria, estatísticas
 │   ├── report.js     ← exportação CSV
 │   ├── theme.js      ← tema claro/escuro
 │   └── seed.js       ← dados de demonstração
 ├── context/AuthContext.jsx  ← sessão: usuário + grupo ativo + papel efetivo + refresh()
 ├── components/       ← Layout, UI compartilhada, Charts (SVG puro), RichText (editor)
 └── pages/            ← telas (Dashboard, Tickets, Pool, Assigned, Services, Systems, Cities,
-                        Slas, Workflows, Team, Invites, Chat, Attendances, Ranking, Audit…)
+                        Slas, Team, Invites, Chat, Attendances, Ranking, Audit…)
 ```
 
 ## Migração futura (Supabase / banco real)
