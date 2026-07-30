@@ -5,7 +5,7 @@ import { db, isSeeded, markSeeded, COLLECTIONS, resetAll } from './store';
 import {
   createUser, createGroup, createCategory, createSystem, createTicket,
   joinGroupByCode, updateMemberCategories, createService, createClient,
-  createCity, createSla, createWorkflow, setMemberManager, setMemberRole,
+  createCity, createSla, setMemberManager, setMemberRole,
   registerAttendance, createInvitation,
   triageTicket, finishTicket, validateTicket, leaveFeedback,
   postTicketMessage, postInternalMessage,
@@ -70,21 +70,11 @@ export function seedIfNeeded() {
   createSla(group.id, { name: 'Padrão', urgency: 'media', responseHours: 8, resolutionHours: 48 }, ana);
   createSla(group.id, { name: 'Baixa prioridade', urgency: 'baixa', responseHours: 24, resolutionHours: 120 }, ana);
 
-  // --- workflow: criação de website (v0.0.5) --------------------
-  const wfSite = createWorkflow(group.id, {
-    name: 'Criação de website',
-    steps: [
-      { title: 'Criar o site', description: 'Etapa principal — desenvolvimento do site.', assignType: 'category', assignCategoryId: web.id },
-      { title: 'Checklist do site', description: 'Conferir conteúdo, links, responsividade e SEO.', assignType: 'suporte' },
-    ],
-  }, ana);
-
   // --- serviços -------------------------------------------------
   createService(group.id, {
     name: 'Criação de website', ticketType: 'Solicitação', defaultTitle: 'Criar site: ',
     systemId: sSite.id, categoryId: web.id,
     assignMode: 'category', assignCategoryId: web.id, urgency: 'media',
-    workflowId: wfSite.id,
   }, ana);
   createService(group.id, {
     name: 'Erro no site', ticketType: 'Erro', defaultTitle: 'Erro no site: ',

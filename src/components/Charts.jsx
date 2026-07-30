@@ -150,7 +150,7 @@ export function Donut({ segments, size = 150, thickness = 20 }) {
           return el;
         })}
       </g>
-      <text x={cx} y={cx - 4} textAnchor="middle" style={{ fontSize: 26, fontWeight: 700, fill: 'var(--text)', fontFamily: 'var(--font-serif)' }}>{total}</text>
+      <text x={cx} y={cx - 4} textAnchor="middle" style={{ fontSize: 26, fontWeight: 700, fill: 'var(--text)', fontFamily: 'var(--font)' }}>{total}</text>
       <text x={cx} y={cx + 16} textAnchor="middle" style={{ fontSize: 11, fill: 'var(--muted)' }}>chamados</text>
     </svg>
   );

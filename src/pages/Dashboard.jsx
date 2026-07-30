@@ -95,7 +95,7 @@ export default function Dashboard() {
   const cityMap = {};
   tickets.forEach((t) => { const c = t.cidade || 'Sem cidade'; cityMap[c] = (cityMap[c] || 0) + 1; });
   const cityItems = Object.entries(cityMap)
-    .map(([label, value]) => ({ key: label, label, color: '#2FA8A8', value }))
+    .map(([label, value]) => ({ key: label, label, color: '#30B0C7', value }))
     .sort((a, b) => b.value - a.value).slice(0, 8);
 
   // tempo médio de resolução (concluídos)
@@ -178,12 +178,12 @@ export default function Dashboard() {
       {show('kpis') && (
       <div className="stats mb">
         <div className="stat"><div className="n">{tickets.length}</div><div className="l">Total de chamados</div></div>
-        <div className="stat"><div className="n" style={{ color: '#E06A4E' }}>{urgent.length}</div><div className="l"><strong>Urgentes</strong></div></div>
+        <div className="stat"><div className="n" style={{ color: '#FF3B30' }}>{urgent.length}</div><div className="l"><strong>Urgentes</strong></div></div>
         <div className="stat"><div className="n">{open.length}</div><div className="l">Em aberto</div></div>
         {user.role !== 'solicitante' && (
-          <div className="stat"><div className="n" style={{ color: '#E3A93C' }}>{mine.length}</div><div className="l">Atribuídos a mim</div></div>
+          <div className="stat"><div className="n" style={{ color: '#FF9F0A' }}>{mine.length}</div><div className="l">Atribuídos a mim</div></div>
         )}
-        <div className="stat"><div className="n" style={{ color: '#34B27A' }}>{done.length}</div><div className="l">Concluídos</div></div>
+        <div className="stat"><div className="n" style={{ color: '#34C759' }}>{done.length}</div><div className="l">Concluídos</div></div>
       </div>
       )}
 
@@ -287,9 +287,9 @@ export default function Dashboard() {
             <div className="card card-pad">
               <h3>Triagem, validação e análises</h3>
               <div className="stats" style={{ marginTop: 10 }}>
-                <div className="stat"><div className="n" style={{ color: '#0F9BD7' }}>{pendingTriage.length}</div><div className="l">Em triagem</div></div>
-                <div className="stat"><div className="n" style={{ color: '#7A74C9' }}>{pendingValidation.length}</div><div className="l">Aguardando validação</div></div>
-                <div className="stat"><div className="n" style={{ color: '#7A74C9' }}>{pendingTech.length}</div><div className="l">Análise técnica</div></div>
+                <div className="stat"><div className="n" style={{ color: '#0A84FF' }}>{pendingTriage.length}</div><div className="l">Em triagem</div></div>
+                <div className="stat"><div className="n" style={{ color: '#BF5AF2' }}>{pendingValidation.length}</div><div className="l">Aguardando validação</div></div>
+                <div className="stat"><div className="n" style={{ color: '#BF5AF2' }}>{pendingTech.length}</div><div className="l">Análise técnica</div></div>
               </div>
               <div className="col mt" style={{ gap: 4 }}>
                 {[...pendingValidation, ...pendingTriage, ...pendingTech].slice(0, 5).map((t) => (
@@ -308,7 +308,7 @@ export default function Dashboard() {
         <div className="card card-pad mb">
           <h3>Atendimentos — últimos 7 dias</h3>
           <div style={{ marginTop: 12 }}>
-            <ColumnChart data={att7} height={150} color="#2FA8A8" />
+            <ColumnChart data={att7} height={150} color="#30B0C7" />
           </div>
         </div>
       )}
@@ -339,7 +339,7 @@ export default function Dashboard() {
             <span className="chip">{load.reduce((s, d) => s + d.value, 0)} ativos</span>
           </div>
           <div style={{ marginTop: 14 }}>
-            {load.length === 0 ? <Empty>Nenhum técnico no grupo.</Empty> : <ColumnChart data={load} height={170} color="#7A74C9" />}
+            {load.length === 0 ? <Empty>Nenhum técnico no grupo.</Empty> : <ColumnChart data={load} height={170} color="#BF5AF2" />}
           </div>
         </div>
       )}

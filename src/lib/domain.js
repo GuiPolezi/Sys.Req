@@ -5,26 +5,26 @@ import { db, uid, nowISO, shortCode } from './store';
 
 // Paleta "aero" — tons vivos aqua/verde/âmbar, legíveis no claro e no escuro
 export const ROLES = {
-  suporte: { label: 'Suporte', color: '#0F9BD7' },
-  dev: { label: 'Desenvolvedor', color: '#7A74C9' },
-  solicitante: { label: 'Solicitante', color: '#2FA8A8' },
+  suporte: { label: 'Suporte', color: '#0A84FF' },
+  dev: { label: 'Desenvolvedor', color: '#BF5AF2' },
+  solicitante: { label: 'Solicitante', color: '#30B0C7' },
 };
 
 // v0.0.6 — fluxo padrão: triagem → atendimento → validação → concluído.
 // 'aberto' passa a significar "triado, aguardando responsável" (fila/pool).
 export const STATUS = {
-  triagem: { label: 'Em triagem', color: '#0F9BD7' },
-  aberto: { label: 'Aberto', color: '#E06A4E' },
-  em_andamento: { label: 'Em andamento', color: '#E3A93C' },
-  aguardando: { label: 'Aguardando', color: '#2FA8A8' },
-  validacao: { label: 'Em validação', color: '#7A74C9' },
-  concluido: { label: 'Concluído', color: '#34B27A' },
+  triagem: { label: 'Em triagem', color: '#0A84FF' },
+  aberto: { label: 'Aberto', color: '#FF3B30' },
+  em_andamento: { label: 'Em andamento', color: '#FF9F0A' },
+  aguardando: { label: 'Aguardando', color: '#30B0C7' },
+  validacao: { label: 'Em validação', color: '#BF5AF2' },
+  concluido: { label: 'Concluído', color: '#34C759' },
 };
 
 export const URGENCY = {
-  baixa: { label: 'Baixa', color: '#34B27A', weight: 1 },
-  media: { label: 'Média', color: '#E3A93C', weight: 2 },
-  alta: { label: 'Alta', color: '#E06A4E', weight: 3 },
+  baixa: { label: 'Baixa', color: '#34C759', weight: 1 },
+  media: { label: 'Média', color: '#FF9F0A', weight: 2 },
+  alta: { label: 'Alta', color: '#FF3B30', weight: 3 },
 };
 
 export const TICKET_TYPES = ['Solicitação', 'Erro', 'Dúvida', 'Melhoria', 'Ajuste'];
@@ -318,12 +318,11 @@ export function canAssignTickets(group, user) {
   return perms.assignTickets === 'sup_ger' && isManagerOf(group, user.id);
 }
 
-// Quem pode alterar a URGÊNCIA de um chamado (permissão configurável).
+// Urgência é do SUPORTE (v0.0.6): dev e solicitante nunca alteram —
+// o solicitante define a inicial na criação e pode enviar o alerta 🚨.
 export function canChangeUrgency(group, ticket, user) {
   if (isTicketClosed(ticket)) return false;
-  const perms = groupPermissions(group);
-  if (perms.urgencyChange === 'suporte') return user.role === 'suporte';
-  return isTicketOwner(ticket, user); // 'owner'
+  return roleInGroup(group, user.id, user.role) === 'suporte';
 }
 
 // A exclusão de chamados está liberada para este usuário?
@@ -366,8 +365,8 @@ export function removeMember(groupId, userId, actor) {
 // ------------------------------------------------------------
 export const DEFAULT_PERMISSIONS = {
   ticketDelete: 'off',        // 'off' | 'suporte'  — exclusão de chamados
-  urgencyChange: 'owner',     // 'owner' | 'suporte' — quem muda urgência
   assignTickets: 'sup_ger',   // 'sup_ger' | 'suporte' — quem atribui (gerentes incluídos?)
+  // urgência não é mais configurável (v0.0.6): apenas o suporte altera
 };
 
 export function groupPermissions(group) {
@@ -389,8 +388,6 @@ export function deleteTicket(id, actor) {
   const perms = groupPermissions(group);
   if (perms.ticketDelete !== 'suporte' || roleInGroup(group, actor.id, actor.role) !== 'suporte')
     throw new Error('A exclusão de chamados está bloqueada pelas permissões do grupo.');
-  const children = db.filter('tickets', (x) => x.parentId === id && x.status !== 'concluido');
-  if (children.length) throw new Error('Este chamado tem subchamados abertos — conclua ou exclua-os antes.');
   db.filter('ticketMessages', (m) => m.ticketId === id).forEach((m) => db.remove('ticketMessages', m.id));
   db.remove('tickets', id);
   logAudit(t.groupId, actor.id, 'ticket.excluido', `#${t.number || t.id.slice(-4)} "${t.title}" excluído.`);
@@ -492,7 +489,7 @@ export function respondInvitation(inviteId, accept, cidade = '') {
 // ------------------------------------------------------------
 //  CATEGORIAS DE DESENVOLVEDOR
 // ------------------------------------------------------------
-const CAT_COLORS = ['#0F9BD7', '#7A74C9', '#2FA8A8', '#D96BA0', '#E3A93C', '#34B27A', '#5F8FD9'];
+const CAT_COLORS = ['#0A84FF', '#BF5AF2', '#30B0C7', '#FF375F', '#FF9F0A', '#34C759', '#5E5CE6'];
 
 export function categoriesForGroup(groupId) {
   return db.filter('categories', (c) => c.groupId === groupId);
@@ -588,7 +585,6 @@ export function createService(groupId, data, actor) {
     assignMode: data.assignMode || 'none',
     assignTo: data.assignMode === 'user' ? (data.assignTo || null) : null,
     assignCategoryId: data.assignMode === 'category' ? (data.assignCategoryId || null) : null,
-    workflowId: data.workflowId || null, // fluxo de trabalho vinculado (v0.0.5)
     urgency: data.urgency || 'media',
     createdAt: nowISO(),
   };
@@ -608,7 +604,6 @@ export function updateService(id, data, actor) {
     assignMode: data.assignMode || 'none',
     assignTo: data.assignMode === 'user' ? (data.assignTo || null) : null,
     assignCategoryId: data.assignMode === 'category' ? (data.assignCategoryId || null) : null,
-    workflowId: data.workflowId || null,
     urgency: data.urgency || 'media',
   });
   logAudit(svc.groupId, actor?.id, 'servico.editado', `Serviço "${svc.name}" editado.`);
@@ -741,131 +736,12 @@ export function slaInfo(ticket) {
 }
 
 export const SLA_STATUS = {
-  ok: { label: 'Dentro do prazo', color: '#34B27A' },
-  risco: { label: 'Perto de vencer', color: '#E3A93C' },
-  estourado: { label: 'Prazo estourado', color: '#E06A4E' },
-  cumprido: { label: 'Cumprido', color: '#34B27A' },
-  violado: { label: 'Violado', color: '#E06A4E' },
+  ok: { label: 'Dentro do prazo', color: '#34C759' },
+  risco: { label: 'Perto de vencer', color: '#FF9F0A' },
+  estourado: { label: 'Prazo estourado', color: '#FF3B30' },
+  cumprido: { label: 'Cumprido', color: '#34C759' },
+  violado: { label: 'Violado', color: '#FF3B30' },
 };
-
-// ------------------------------------------------------------
-//  WORKFLOWS (v0.0.5) — etapas que geram subchamados encadeados
-//  Ex.: "Criar site" (dev) → etapa "Checklist" (suporte) → devolve → finaliza.
-// ------------------------------------------------------------
-export function workflowsForGroup(groupId) {
-  return db.filter('workflows', (w) => w.groupId === groupId);
-}
-
-// step: { title, description, assignType: 'suporte'|'category'|'user'|'creator',
-//         assignCategoryId?, assignUserId? }
-export function createWorkflow(groupId, { name, steps }, actor) {
-  if (!name.trim()) throw new Error('Informe o nome do fluxo.');
-  const clean = (steps || []).filter((s) => s.title?.trim());
-  if (!clean.length) throw new Error('Adicione pelo menos uma etapa.');
-  const wf = db.insert('workflows', {
-    id: uid('wf'), groupId, name: name.trim(),
-    steps: clean.map((s) => ({
-      title: s.title.trim(),
-      description: (s.description || '').trim(),
-      assignType: s.assignType || 'suporte',
-      assignCategoryId: s.assignCategoryId || null,
-      assignUserId: s.assignUserId || null,
-    })),
-    createdAt: nowISO(),
-  });
-  logAudit(groupId, actor?.id, 'workflow.criado', `Fluxo "${wf.name}" criado (${wf.steps.length} etapa(s)).`);
-  return wf;
-}
-
-export function updateWorkflow(id, { name, steps }, actor) {
-  const wf = db.update('workflows', id, {
-    name: name.trim(),
-    steps: (steps || []).filter((s) => s.title?.trim()),
-  });
-  logAudit(wf.groupId, actor?.id, 'workflow.editado', `Fluxo "${wf.name}" editado.`);
-  return wf;
-}
-
-export function deleteWorkflow(id, actor) {
-  const wf = db.byId('workflows', id);
-  db.remove('workflows', id);
-  if (wf) logAudit(wf.groupId, actor?.id, 'workflow.removido', `Fluxo "${wf.name}" removido.`);
-}
-
-// Resolve a atribuição de uma etapa do fluxo.
-function resolveStepAssignee(group, step, parentTicket) {
-  if (step.assignType === 'user') return step.assignUserId || null;
-  if (step.assignType === 'category') return pickDevForCategory(group, step.assignCategoryId);
-  if (step.assignType === 'creator') return parentTicket?.assignedTo || null; // devolve ao responsável do pai
-  // 'suporte': o suporte com menos chamados ativos
-  const sups = group.members.filter((m) => m.role === 'suporte');
-  if (!sups.length) return null;
-  const load = sups.map((m) => ({
-    userId: m.userId,
-    count: db.filter('tickets',
-      (t) => t.groupId === group.id && t.assignedTo === m.userId && t.status !== 'concluido').length,
-  })).sort((a, b) => a.count - b.count);
-  return load[0].userId;
-}
-
-// Subchamados de um chamado
-export function childTickets(parentId) {
-  return db.filter('tickets', (t) => t.parentId === parentId);
-}
-export function openChildTickets(parentId) {
-  return childTickets(parentId).filter((t) => t.status !== 'concluido');
-}
-
-// Próxima etapa do fluxo do chamado (null se acabou / sem fluxo)
-export function nextWorkflowStep(ticket) {
-  if (!ticket.workflowId) return null;
-  const wf = db.byId('workflows', ticket.workflowId);
-  if (!wf) return null;
-  const done = childTickets(ticket.id).filter((t) => t.workflowStep != null).map((t) => t.workflowStep);
-  const nextIdx = wf.steps.findIndex((_, i) => i > 0 && !done.includes(i));
-  if (nextIdx === -1) return null;
-  return { wf, step: wf.steps[nextIdx], index: nextIdx };
-}
-
-// Gera o subchamado da próxima etapa do fluxo.
-export function advanceWorkflow(ticketId, actor) {
-  const parent = db.byId('tickets', ticketId);
-  const nxt = nextWorkflowStep(parent);
-  if (!nxt) throw new Error('Não há próxima etapa neste fluxo.');
-  const group = db.byId('groups', parent.groupId);
-  const assignedTo = resolveStepAssignee(group, nxt.step, parent);
-  const sub = createTicket(parent.groupId, {
-    title: `${nxt.step.title} — ${parent.title}`,
-    description: nxt.step.description ? `<p>${nxt.step.description}</p>` : '',
-    type: parent.type,
-    categoryId: parent.categoryId,
-    systemId: parent.systemId,
-    urgency: parent.urgency,
-    assignTo: assignedTo,
-    requesterId: parent.requesterId,
-    requesterName: parent.requesterName,
-    cidade: parent.cidade,
-    parentId: parent.id,
-    workflowId: parent.workflowId,
-    workflowStep: nxt.index,
-  }, actor);
-  logAudit(parent.groupId, actor.id, 'workflow.etapa',
-    `Etapa "${nxt.step.title}" gerada a partir de #${parent.number || parent.id.slice(-4)}.`);
-  return sub;
-}
-
-// Cria um subchamado manual (sem fluxo) a partir de um chamado.
-export function createSubticket(parentId, data, actor) {
-  const parent = db.byId('tickets', parentId);
-  const sub = createTicket(parent.groupId, {
-    ...data,
-    requesterId: parent.requesterId,
-    requesterName: parent.requesterName,
-    cidade: parent.cidade,
-    parentId: parent.id,
-  }, actor);
-  return sub;
-}
 
 // ------------------------------------------------------------
 //  TICKETS
@@ -921,16 +797,12 @@ export function createTicket(groupId, data, author, serviceId = null) {
 
   // v0.0.6 — FLUXO PADRÃO: todo chamado nasce EM TRIAGEM, sem responsável.
   // A atribuição do serviço vira apenas uma SUGESTÃO para a triagem do suporte.
-  // Exceção: subchamados (etapas internas de fluxo) seguem o ciclo simples,
-  // com atribuição direta — a validação acontece no chamado principal.
-  const isSub = !!data.parentId;
   let suggestedTo = data.assignTo || null;
   if (!suggestedTo && service) {
     const mode = service.assignMode || (service.assignTo ? 'user' : 'none');
     if (mode === 'user') suggestedTo = service.assignTo || null;
     else if (mode === 'category') suggestedTo = pickDevForCategory(group, service.assignCategoryId);
   }
-  const assignedTo = isSub ? suggestedTo : null;
 
   // número sequencial por grupo (v0.0.5)
   const number = db.filter('tickets', (t) => t.groupId === groupId)
@@ -947,14 +819,14 @@ export function createTicket(groupId, data, author, serviceId = null) {
     type: data.type || service?.ticketType || 'Solicitação',
     categoryId,
     systemId,
-    status: isSub ? (assignedTo ? 'em_andamento' : 'aberto') : 'triagem',
+    status: 'triagem',
     urgency,
     urgentAlert: false,
     createdBy: author.id,
     requesterId,
     requesterName,
-    assignedTo,
-    suggestedTo: isSub ? null : suggestedTo, // sugestão do serviço p/ triagem
+    assignedTo: null,
+    suggestedTo,               // sugestão do serviço p/ triagem
     supportTicket: false,      // marcado na triagem quando o suporte assume
     triage: null,              // { by, at, decision: 'suporte'|'dev'|'pool' }
     resolutionSummary: '',     // resumo da correção (obrigatório p/ dev finalizar)
@@ -964,9 +836,6 @@ export function createTicket(groupId, data, author, serviceId = null) {
     feedback: null,            // { stars, text, by, at } — avaliação do solicitante
     serviceId: serviceId || null,
     slaId: sla?.id || null,
-    workflowId: data.workflowId || service?.workflowId || null,
-    workflowStep: data.workflowStep ?? (data.workflowId || service?.workflowId ? 0 : null),
-    parentId: data.parentId || null,
     techReview: null, // análise técnica: { requestedBy, assignedTo, note, response, status, at }
     cidade: cidade.trim(),
     attendances: [],
@@ -976,13 +845,8 @@ export function createTicket(groupId, data, author, serviceId = null) {
   db.insert('tickets', ticket);
   logAudit(groupId, author.id, 'ticket.criado',
     `#${ticket.number} "${ticket.title}"${service ? ` (serviço ${service.name})` : ''}.`);
-  if (isSub) {
-    if (assignedTo && assignedTo !== author.id)
-      notify(groupId, assignedTo, 'atribuicao', `Novo chamado atribuído a você: "${ticket.title}"`, ticket.id);
-  } else {
-    notifySupports(group, author.id, 'triagem',
-      `🧭 Novo chamado aguardando triagem: "${ticket.title}"`, ticket.id);
-  }
+  notifySupports(group, author.id, 'triagem',
+    `🧭 Novo chamado aguardando triagem: "${ticket.title}"`, ticket.id);
   return db.byId('tickets', ticket.id);
 }
 
@@ -1014,26 +878,14 @@ export function assignTicket(id, userId, actor) {
 export function setStatus(id, status, actor) {
   const current = db.byId('tickets', id);
   // etapas do fluxo padrão só mudam pelas ações próprias (triagem/finalizar/validar)
-  if (!current.parentId && ['triagem', 'validacao', 'concluido'].includes(status))
+  if (['triagem', 'validacao', 'concluido'].includes(status))
     throw new Error('Use as ações do fluxo (triagem, finalizar, validação) para chegar a este status.');
   if (current.status === 'triagem')
     throw new Error('Este chamado está em triagem — realize a triagem antes de alterar o status.');
-  // um chamado com subchamados abertos não pode ser concluído (fluxo pai/filho)
-  if (status === 'concluido' && openChildTickets(id).length > 0)
-    throw new Error('Este chamado tem subchamados abertos. Conclua as etapas antes de finalizá-lo.');
   const t = updateTicket(id, { status });
   const label = STATUS[status]?.label || status;
   logAudit(t.groupId, actor?.id, 'ticket.status', `#${t.number || id.slice(-4)} → ${label}.`);
   notifyTicketParties(t, actor?.id, 'status', `Chamado "${t.title}" agora está: ${label}`);
-
-  // subchamado concluído → avisa o responsável pelo chamado pai (devolução do fluxo)
-  if (status === 'concluido' && t.parentId) {
-    const parent = db.byId('tickets', t.parentId);
-    if (parent?.assignedTo && parent.assignedTo !== actor?.id) {
-      notify(t.groupId, parent.assignedTo, 'status',
-        `✅ Etapa "${t.title}" concluída — o chamado #${parent.number || ''} pode seguir.`, parent.id);
-    }
-  }
   return t;
 }
 
@@ -1070,8 +922,11 @@ export function respondTechReview(ticketId, response, actor) {
 }
 
 export function setUrgency(id, urgency, actor) {
+  const current = db.byId('tickets', id);
+  if (roleInGroup(current.groupId, actor?.id, actor?.role) !== 'suporte')
+    throw new Error('Apenas o suporte altera a urgência do chamado.');
   const t = updateTicket(id, { urgency });
-  logAudit(t.groupId, actor?.id, 'ticket.urgencia', `#${id.slice(-4)} → ${URGENCY[urgency]?.label || urgency}.`);
+  logAudit(t.groupId, actor?.id, 'ticket.urgencia', `#${t.number || id.slice(-4)} → ${URGENCY[urgency]?.label || urgency}.`);
   return t;
 }
 
@@ -1151,8 +1006,6 @@ export function finishTicket(ticketId, summary, actor) {
   if (!isTicketOwner(t, actor)) throw new Error('Apenas o responsável pode finalizar o chamado.');
   if (!['em_andamento', 'aguardando'].includes(t.status))
     throw new Error('O chamado não está em atendimento.');
-  if (openChildTickets(ticketId).length > 0)
-    throw new Error('Este chamado tem subchamados abertos. Conclua as etapas antes de finalizá-lo.');
 
   const text = (summary || '').trim();
   const role = roleInGroup(t.groupId, actor.id, actor.role);

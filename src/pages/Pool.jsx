@@ -77,14 +77,14 @@ export default function Pool() {
 
       <div className="stats mb">
         {isSuporte && (
-          <div className="stat"><div className="n" style={{ color: '#0F9BD7' }}>{triage.length}</div><div className="l">Em triagem</div></div>
+          <div className="stat"><div className="n" style={{ color: '#0A84FF' }}>{triage.length}</div><div className="l">Em triagem</div></div>
         )}
         {isSuporte && (
-          <div className="stat"><div className="n" style={{ color: '#7A74C9' }}>{validation.length}</div><div className="l">Aguardando validação</div></div>
+          <div className="stat"><div className="n" style={{ color: '#BF5AF2' }}>{validation.length}</div><div className="l">Aguardando validação</div></div>
         )}
         <div className="stat"><div className="n">{tickets.length}</div><div className="l">Aguardando responsável</div></div>
-        <div className="stat"><div className="n" style={{ color: '#E06A4E' }}>{urgent}</div><div className="l">Urgência alta</div></div>
-        <div className="stat"><div className="n" style={{ color: '#E06A4E' }}>{alerted}</div><div className="l">Com alerta 🚨</div></div>
+        <div className="stat"><div className="n" style={{ color: '#FF3B30' }}>{urgent}</div><div className="l">Urgência alta</div></div>
+        <div className="stat"><div className="n" style={{ color: '#FF3B30' }}>{alerted}</div><div className="l">Com alerta 🚨</div></div>
       </div>
 
       {/* fila de triagem — exclusiva do suporte (v0.0.6) */}

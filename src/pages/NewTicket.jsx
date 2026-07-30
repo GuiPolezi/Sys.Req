@@ -51,12 +51,14 @@ export default function NewTicket() {
   const chooseService = (id) => {
     setServiceId(id);
     const svc = id ? db.byId('services', id) : null;
+    const sysCat = systemId ? db.byId('systems', systemId)?.categoryId : null;
     if (svc) {
       setForm((f) => ({
         ...f,
         title: svc.defaultTitle || f.title,
         type: svc.ticketType || f.type,
-        categoryId: svc.categoryId || f.categoryId,
+        // a categoria do SISTEMA selecionado prevalece (campo travado)
+        categoryId: sysCat || svc.categoryId || f.categoryId,
         urgency: svc.urgency || f.urgency,
       }));
     }
@@ -225,10 +227,15 @@ export default function NewTicket() {
         <div className="row" style={{ gap: 12 }}>
           <div className="field" style={{ flex: 1 }}>
             <label>Categoria</label>
-            <select value={form.categoryId} onChange={set('categoryId')}>
+            {/* sistema selecionado define a categoria — só o chamado avulso
+                (sem sistema) permite escolher livremente */}
+            <select value={form.categoryId} onChange={set('categoryId')} disabled={!!sysObj?.categoryId}>
               <option value="">— Sem categoria —</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
+            {sysObj?.categoryId && (
+              <div className="hint">Definida pelo sistema <b>{sysObj.name}</b>.</div>
+            )}
           </div>
           <div className="field" style={{ flex: 1 }}>
             <label>Tipo</label>

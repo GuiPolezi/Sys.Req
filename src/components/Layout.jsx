@@ -78,7 +78,6 @@ export default function Layout({ children }) {
         { to: '/systems', label: 'Sistemas' },
         { to: '/services', label: 'Serviços' },
         { to: '/cities', label: 'Cidades' },
-        { to: '/workflows', label: 'Fluxos de trabalho' },
         { to: '/slas', label: 'SLA' },
         { sep: true },
         { to: '/ranking', label: 'Ranking' },

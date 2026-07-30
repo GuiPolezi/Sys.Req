@@ -56,5 +56,7 @@ RF07 - Ao finalizar, o desenvolvedor deve OBRIGATORIAMENTE descrever um resumo d
 RF08 - Na validação, se rejeitado, o ticket volta ao mesmo desenvolvedor e recebe um informacional com o número de rejeições (ex.: "esse ticket já foi rejeitado 2 vezes"). Se aprovado, o ticket é concluído e o solicitante é informado.
 RF09 - O suporte responsável por um "ticket de suporte" finaliza direto (ele é o próprio validador).
 RF10 - No ticket concluído, o solicitante pode dar um feedback escrito e/ou por estrelas (1 a 5) como forma de avaliação.
-RF11 - Subchamados (etapas de workflow) são trabalho interno e seguem o ciclo simples, sem triagem/validação — a validação acontece no chamado principal.
+RF11 - Workflows e subchamados foram REMOVIDOS do sistema (v0.0.6): o Fluxo Padrão é o único fluxo de tickets — a base original do sistema.
+RF12 - Na criação do ticket, se um sistema for selecionado, a categoria é definida pelo sistema e NÃO pode ser alterada no formulário. Escolher a categoria livremente só é possível no chamado avulso (sem sistema).
+RF13 - Apenas o SUPORTE pode alterar a urgência de um ticket. O criador define a urgência inicial na abertura e o solicitante pode enviar o alerta de urgência.
 

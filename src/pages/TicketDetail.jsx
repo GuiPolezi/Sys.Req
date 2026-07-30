@@ -9,8 +9,8 @@ import {
   ticketMessages, postTicketMessage,
   groupMembers, isTech, isTicketOwner, isTicketClosed, canEditTicket, canChatOnTicket,
   ticketRequesterId, STATUS, URGENCY,
-  slaInfo, SLA_STATUS, childTickets, openChildTickets, nextWorkflowStep, advanceWorkflow,
-  createSubticket, requestTechReview, respondTechReview,
+  slaInfo, SLA_STATUS,
+  requestTechReview, respondTechReview,
   canAssignTickets, canChangeUrgency, canDeleteTickets, deleteTicket,
   eligibleAssignees, categoriesForGroup,
 } from '../lib/domain';
@@ -18,9 +18,8 @@ import { StatusBadge, UrgencyBadge, RoleBadge, Avatar, fmtDateTime } from '../co
 import { RichView } from '../components/RichText';
 
 // Status ajustáveis manualmente pelo responsável. Concluir passa pelo botão
-// "Finalizar" (fluxo padrão); subchamados seguem o ciclo simples completo.
-const MANUAL_STATUS_MAIN = ['em_andamento', 'aguardando'];
-const MANUAL_STATUS_SUB = ['aberto', 'em_andamento', 'aguardando', 'concluido'];
+// "Finalizar" (fluxo padrão: triagem → atendimento → validação → concluído).
+const MANUAL_STATUS = ['em_andamento', 'aguardando'];
 
 export default function TicketDetail() {
   const { id } = useParams();
@@ -52,15 +51,10 @@ export default function TicketDetail() {
   // só quem pode virar responsável: suportes + devs da categoria do chamado
   const assignables = eligibleAssignees(activeGroup, ticket);
   const requesterLabel = ticket.requesterName || author?.name;
-  const isSub = !!ticket.parentId;
   const inTriage = ticket.status === 'triagem';
   const inValidation = ticket.status === 'validacao';
 
   const sla = slaInfo(ticket);
-  const parent = ticket.parentId ? db.byId('tickets', ticket.parentId) : null;
-  const children = childTickets(ticket.id);
-  const openChildren = openChildTickets(ticket.id).length;
-  const nextStep = tech ? nextWorkflowStep(ticket) : null;
 
   const doDelete = () => {
     if (!confirm(`Excluir definitivamente o chamado #${ticket.number || ''} "${ticket.title}"?`)) return;
@@ -77,15 +71,6 @@ export default function TicketDetail() {
           <span className="muted small">Nº <b>#{ticket.number || ticket.id.slice(-6)}</b> · criado {new Date(ticket.createdAt).toLocaleDateString('pt-BR')}</span>
         </div>
       </div>
-
-      {parent && (
-        <div className="alert alert-info">
-          Este é um <b>subchamado</b> de{' '}
-          <a onClick={() => navigate(`/tickets/${parent.id}`)} style={{ cursor: 'pointer' }}>
-            #{parent.number || ''} — {parent.title}
-          </a>. Ao concluir, o responsável pelo principal é avisado.
-        </div>
-      )}
 
       {/* faixas de estado */}
       {closed && (
@@ -163,7 +148,7 @@ export default function TicketDetail() {
               <h3 style={{ margin: 0 }}>⭐ Avaliação do solicitante</h3>
               <p style={{ margin: '8px 0 0', fontSize: 14 }}>
                 {ticket.feedback.stars && (
-                  <span style={{ color: '#E3A93C', letterSpacing: 2 }}>
+                  <span style={{ color: '#FF9F0A', letterSpacing: 2 }}>
                     {'★'.repeat(ticket.feedback.stars)}{'☆'.repeat(5 - ticket.feedback.stars)}
                   </span>
                 )}
@@ -171,15 +156,6 @@ export default function TicketDetail() {
               </p>
               <p className="muted small" style={{ margin: '8px 0 0' }}>{fmtDateTime(ticket.feedback.at)}</p>
             </div>
-          )}
-
-          {/* subchamados / etapas do fluxo (v0.0.5) */}
-          {tech && (children.length > 0 || nextStep || (owner && !closed)) && (
-            <Subtickets
-              ticket={ticket} subs={children} nextStep={nextStep}
-              canAct={owner && !closed} user={user} group={activeGroup}
-              onChange={bump} navigate={navigate}
-            />
           )}
 
           {/* análise técnica: dev ⇄ suporte (v0.0.5) */}
@@ -290,7 +266,7 @@ export default function TicketDetail() {
             <div className="card card-pad">
               <h3>Status</h3>
               <div className="col" style={{ gap: 6 }}>
-                {(isSub ? MANUAL_STATUS_SUB : MANUAL_STATUS_MAIN).map((k) => (
+                {MANUAL_STATUS.map((k) => (
                   <button key={k}
                     className={ticket.status === k ? 'btn-primary btn-sm' : 'btn-sm'}
                     style={{ justifyContent: 'flex-start' }}
@@ -302,23 +278,40 @@ export default function TicketDetail() {
                   </button>
                 ))}
               </div>
-              {openChildren > 0 && (
-                <p className="hint mt">Há {openChildren} subchamado(s) em aberto — conclua as etapas antes de finalizar.</p>
-              )}
 
               <div className="field" style={{ marginTop: 14, marginBottom: 0 }}>
                 <label>Urgência</label>
                 <select value={ticket.urgency} disabled={!mayUrgency}
-                  onChange={(e) => { setUrgency(ticket.id, e.target.value, user); bump(); }}>
+                  onChange={(e) => {
+                    try { setUrgency(ticket.id, e.target.value, user); bump(); }
+                    catch (err) { alert(err.message); }
+                  }}>
                   {Object.entries(URGENCY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
                 </select>
-                {!mayUrgency && <div className="hint">A permissão do grupo restringe a alteração de urgência.</div>}
+                {!mayUrgency && <div className="hint">Apenas o suporte altera a urgência.</div>}
+              </div>
+            </div>
+          )}
+
+          {/* urgência para o suporte quando NÃO é o responsável (v0.0.6) */}
+          {isSuporte && !closed && !canEdit && (
+            <div className="card card-pad">
+              <div className="field" style={{ marginBottom: 0 }}>
+                <label>Urgência</label>
+                <select value={ticket.urgency}
+                  onChange={(e) => {
+                    try { setUrgency(ticket.id, e.target.value, user); bump(); }
+                    catch (err) { alert(err.message); }
+                  }}>
+                  {Object.entries(URGENCY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+                </select>
+                <div className="hint">A urgência é gerida pelo suporte.</div>
               </div>
             </div>
           )}
 
           {/* finalização (v0.0.6) — dev envia p/ validação; suporte encerra direto */}
-          {!isSub && canEdit && ['em_andamento', 'aguardando'].includes(ticket.status) && (
+          {canEdit && ['em_andamento', 'aguardando'].includes(ticket.status) && (
             <FinishCard ticket={ticket} user={user} isSuporte={isSuporte} onChange={bump} />
           )}
 
@@ -508,7 +501,7 @@ function FeedbackCard({ ticket, user, onChange }) {
       <div className="row" style={{ gap: 4, fontSize: 26, cursor: 'pointer', userSelect: 'none' }}>
         {[1, 2, 3, 4, 5].map((n) => (
           <span key={n} role="button"
-            style={{ color: n <= (hover || stars) ? '#E3A93C' : 'var(--muted)' }}
+            style={{ color: n <= (hover || stars) ? '#FF9F0A' : 'var(--muted)' }}
             onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(0)}
             onClick={() => setStars(n === stars ? 0 : n)}>
             {n <= (hover || stars) ? '★' : '☆'}
@@ -520,88 +513,6 @@ function FeedbackCard({ ticket, user, onChange }) {
           placeholder="Comentário (opcional se você der uma nota)" />
         <button className="btn-primary btn-sm" style={{ justifyContent: 'center' }}>Enviar avaliação</button>
       </form>
-    </div>
-  );
-}
-
-// -------------------------------------------------------------
-//  Subchamados & etapas do fluxo (v0.0.5)
-// -------------------------------------------------------------
-function Subtickets({ ticket, subs, nextStep, canAct, user, group, onChange, navigate }) {
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ title: '', assignTo: '' });
-  const techs = groupMembers(group).filter((m) => m.role !== 'solicitante');
-
-  const advance = () => {
-    try { const sub = advanceWorkflow(ticket.id, user); onChange(); navigate(`/tickets/${sub.id}`); }
-    catch (err) { alert(err.message); }
-  };
-
-  const createManual = (e) => {
-    e.preventDefault();
-    if (!form.title.trim()) return;
-    const sub = createSubticket(ticket.id, {
-      title: form.title, type: ticket.type, categoryId: ticket.categoryId,
-      systemId: ticket.systemId, urgency: ticket.urgency, assignTo: form.assignTo || null,
-    }, user);
-    setForm({ title: '', assignTo: '' });
-    setCreating(false);
-    onChange();
-    navigate(`/tickets/${sub.id}`);
-  };
-
-  return (
-    <div className="card card-pad">
-      <div className="row between wrap" style={{ gap: 8 }}>
-        <h3 style={{ margin: 0 }}>Etapas & subchamados</h3>
-        {canAct && (
-          <div className="row" style={{ gap: 6 }}>
-            {nextStep && (
-              <button className="btn-primary btn-sm" onClick={advance}>
-                ▶ Gerar próxima etapa: {nextStep.step.title}
-              </button>
-            )}
-            <button className="btn-sm" onClick={() => setCreating((v) => !v)}>+ Subchamado</button>
-          </div>
-        )}
-      </div>
-
-      {ticket.workflowId && (
-        <p className="muted small" style={{ margin: '6px 0 0' }}>
-          Fluxo: <b>{db.byId('workflows', ticket.workflowId)?.name || '—'}</b>
-          {nextStep ? ` · próxima etapa: ${nextStep.step.title}` : ' · todas as etapas geradas'}
-        </p>
-      )}
-
-      {creating && (
-        <form className="row wrap mt" onSubmit={createManual} style={{ gap: 8 }}>
-          <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
-            placeholder="Título do subchamado" style={{ flex: 2, minWidth: 180 }} autoFocus />
-          <select value={form.assignTo} onChange={(e) => setForm({ ...form, assignTo: e.target.value })} style={{ flex: 1, minWidth: 150 }}>
-            <option value="">Sem atribuição (pool)</option>
-            {techs.map((m) => <option key={m.userId} value={m.userId}>{m.user.name} ({m.role})</option>)}
-          </select>
-          <button className="btn-primary btn-sm">Criar</button>
-        </form>
-      )}
-
-      <div className="col mt" style={{ gap: 6 }}>
-        {subs.length === 0 && <p className="muted small" style={{ margin: 0 }}>Nenhum subchamado ainda.</p>}
-        {subs.map((c) => {
-          const a = c.assignedTo ? db.byId('users', c.assignedTo) : null;
-          return (
-            <div key={c.id} className="ticket-row" style={{ padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 12 }}
-              onClick={() => navigate(`/tickets/${c.id}`)}>
-              <span className="tkt-num">#{c.number || ''}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="t-title" style={{ fontSize: 13.5 }}>{c.title}</div>
-                <div className="t-meta">{a ? `→ ${a.name}` : 'sem responsável'}</div>
-              </div>
-              <StatusBadge status={c.status} />
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }

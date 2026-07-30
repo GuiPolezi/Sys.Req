@@ -55,8 +55,8 @@ O `AuthContext` resolve o papel efetivo do grupo ativo, então todas as telas co
 consultando `user.role`.
 
 Além disso, o grupo tem **permissões configuráveis** (Equipe → Configurações): exclusão de
-chamados (bloqueada/suporte), alteração de urgência (responsável/suporte) e atribuição
-(suporte+gerentes/somente suporte).
+chamados (bloqueada/suporte) e atribuição (suporte+gerentes/somente suporte). A **urgência
+não é configurável**: é sempre gerida pelo suporte (v0.0.6).
 
 Toda autorização vem de um objeto único (`can` + helpers) em `domain.js`,
 usado tanto pela UI quanto pelas regras — nunca há regra duplicada.
@@ -74,7 +74,8 @@ usado tanto pela UI quanto pelas regras — nunca há regra duplicada.
 | Criar chamado **em nome de** um solicitante | ✅ | ✅ | — |
 | **Triagem** do chamado (assumir / encaminhar) | ✅ | ❌ | ❌ |
 | Atribuir chamado a alguém (pós-triagem) | ✅ | só "pegar" p/ si (da sua categoria) | ❌ |
-| Mudar status / urgência / registrar atendimento no chamado | **só se for o responsável** | **só se for o responsável** | ❌ |
+| Mudar status / registrar atendimento no chamado | **só se for o responsável** | **só se for o responsável** | ❌ |
+| Alterar a **urgência** do chamado | ✅ (sempre) | ❌ | ❌ (define a inicial + alerta 🚨) |
 | Escrever no chat do chamado | ✅ (hub da triagem/validação) | só se for o responsável | ✅ (autor) |
 | Finalizar chamado | ✅ (responsável — encerra direto) | ✅ (responsável — **resumo obrigatório**, vai à validação) | ❌ |
 | **Validar** (aprovar/rejeitar) a correção do dev | ✅ | ❌ | ❌ |
@@ -84,10 +85,10 @@ usado tanto pela UI quanto pelas regras — nunca há regra duplicada.
 | Ranking e auditoria | ✅ | ❌ | ❌ |
 
 **Regra central de segurança de operação:** dentro de um chamado, as ações de trabalho
-(status, urgência, atendimentos) são liberadas **apenas para o técnico responsável**.
-O **suporte** é o hub do fluxo (triagem e validação): pode escrever no chat de qualquer
-chamado não encerrado e **reatribuir** (função supervisória), mas não executa as ações
-de trabalho no lugar do responsável.
+(status, atendimentos) são liberadas **apenas para o técnico responsável**. O **suporte**
+é o hub do fluxo (triagem e validação): pode escrever no chat de qualquer chamado não
+encerrado, **reatribuir** (função supervisória) e é o único que **altera a urgência** —
+mas não executa as ações de trabalho no lugar do responsável.
 
 ---
 
@@ -142,7 +143,7 @@ Como o `localStorage` não é reativo, o `AuthContext` expõe um contador (`tick
 
 ## 5. Modelo de dados
 
-11 coleções no `localStorage`, sob o namespace `helpdesk_alpha_v2`:
+18 coleções no `localStorage`, sob o namespace `helpdesk_alpha_v3` (as principais abaixo):
 
 | Coleção | Descrição | Campos principais |
 |---------|-----------|-------------------|
@@ -208,8 +209,9 @@ serviceId, cidade, attendances[], createdAt, updatedAt
 O formulário tem:
 - **Descrição rica** — editor próprio com negrito, itálico, sublinhado, título, citação, listas e
   **inserção de imagens** (embutidas como data URL).
-- **Sistema afetado** e **Categoria**.
-- **Tipo** e **Urgência**.
+- **Sistema afetado** e **Categoria** — com sistema selecionado, a categoria **vem do sistema
+  e fica travada**; só o chamado avulso (sem sistema) permite escolher a categoria.
+- **Tipo** e **Urgência** (a urgência inicial; depois, só o suporte altera).
 - **Solicitante** (só quando um técnico abre): escolher um solicitante **cadastrado** ou digitar o
   **nome de um não cadastrado**.
 - **Cidade** — travada: vem do cadastro do solicitante (o solicitante nunca a edita).
@@ -252,8 +254,11 @@ O formulário tem:
 - O solicitante pode ligar/desligar um **alerta de urgência** (🚨), que destaca o chamado.
 - **Devs só assumem chamados da própria categoria** — vale para triagem, atribuição por
   gerente e o botão "Pegar" da fila.
-- **Subchamados** (etapas de workflow) são trabalho interno: seguem o ciclo simples
-  (sem triagem/validação) — a validação acontece no chamado principal.
+- **Urgência é do suporte**: só o suporte altera a urgência de um chamado existente
+  (o criador define a inicial na abertura).
+- **Categoria travada pelo sistema**: se o chamado foi aberto para um sistema, a categoria
+  vem do sistema e não pode ser alterada no formulário — só o chamado avulso escolhe livre.
+- **Workflows e subchamados foram removidos (v0.0.6)** — o fluxo padrão é o único fluxo.
 
 > **Encerramento (v0.0.3):** um chamado `concluido` fica **encerrado** — o chat é fechado e
 > **nenhuma edição** é possível (status, urgência, atendimentos). Como saída de emergência,
@@ -287,8 +292,6 @@ abertura do chamado.
 | **Nenhuma** | O chamado entra na triagem sem sugestão de responsável. |
 | **Técnico fixo** | A triagem abre com essa pessoa **pré-selecionada** ("sugerido pelo serviço"). |
 | **Por categoria** | Sugere o **dev daquela categoria com menos chamados ativos** — balanceamento de carga; o suporte confirma na triagem. |
-
-> Em **subchamados** (etapas de workflow) a atribuição continua **direta**, sem triagem.
 
 ### 6.3 Categorias e Sistemas
 
@@ -411,24 +414,28 @@ Sem grupo ativo, o app só libera **perfil**, **convites** e **grupos** (regra R
 
 ## 8. Design e responsividade
 
-**Estilo "Claude": minimalista, quente e profissional.**
+**Estilo "macOS" (v0.0.6)** — redesign completo priorizando **legibilidade e clareza**:
 
-- **Paleta paper/clay** — fundo creme (`#F5F3EC`), superfícies off-white, acento **terracota**
-  (`#C15F3C`), tinta escura quente. Status, urgências, papéis e categorias usam tons **quentes
-  harmonizados** (nada de vermelho/azul saturados).
-- **Tipografia** — títulos e números em **serifada** (toque editorial), corpo em sans.
-- Cantos suaves, sombras sutis, foco acessível (anel), animações discretas.
+- **Superfícies sólidas** — fundo cinza-sistema (`#F5F5F7` claro / `#161618` escuro), cartões
+  brancos/grafite com **hairlines** (bordas de 1px translúcidas) e sombras suaves e realistas.
+- **Vidro fosco só onde faz sentido** — barra de menus, dropdowns e folha mobile usam
+  `backdrop-filter` (blur + saturação), como a menu bar do macOS. O conteúdo é sólido.
+- **Acento azul de sistema** — `#007AFF` (claro) / `#0A84FF` (escuro). Semânticas na paleta
+  Apple: verde `#34C759`, laranja `#FF9F0A`, vermelho `#FF3B30`, roxo `#BF5AF2`, teal `#30B0C7`.
+- **Tipografia SF** — pilha `-apple-system / SF Pro / Segoe UI`, pesos firmes (títulos 700,
+  corpo 400/500), tracking levemente negativo — sem fontes finas difíceis de ler.
+- **Controles nativos** — push buttons com relevo sutil, segmented control nas abas,
+  menus com hover azul e texto branco, chat em bolhas estilo **iMessage**, foco com anel azul.
+- Tema claro/escuro via `[data-theme]` no `<html>` (persistido no `localStorage`).
 
-**Menu lateral (aside)** — reestruturado em **três regiões**:
-1. marca (fixa no topo), 2. **navegação com scroll interno próprio**, 3. rodapé fixo (Grupos, Perfil).
-Assim o menu **nunca faz a página rolar**, mesmo em telas baixas. Há ainda um **modo "rail"**
-(só ícones, 70px) com botão de recolher — a preferência é salva no `localStorage`.
+**Navegação** — **barra de menus superior** (estilo macOS) com dropdowns por seção,
+contadores (badges) e menu do usuário à direita.
 
 **Responsividade:**
-- **≤ 860px** — o menu vira **gaveta (drawer)** com overlay; clicar num item fecha.
-- **≤ 820px** — grades de duas colunas (detalhe do chamado, atendimentos, perfil) **empilham**.
+- **≤ 900px** — a barra vira botão **Menu** que abre uma **folha translúcida**.
+- **≤ 860px** — grades de duas colunas (detalhe do chamado, painéis) **empilham**.
 - **≤ 640px** — campos lado a lado quebram, KPIs compactam, textos truncam em vez de estourar.
-- **≤ 480px** — ajustes finos (seleção de papel em coluna única, badges ocultos na topbar).
+- **≤ 480px** — ajustes finos (seleção de papel em coluna única, nome do usuário oculto na barra).
 
 ---
 
