@@ -3,7 +3,8 @@ import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   can, isTech, invitationsForUser, unreadNotifications,
-  internalUnreadTotal, unassignedTickets, touchPresence,
+  internalUnreadTotal, unassignedTickets, ticketsAwaitingTriage,
+  ticketsAwaitingValidation, touchPresence,
 } from '../lib/domain';
 import { getTheme, toggleTheme } from '../lib/theme';
 import { Avatar, RoleBadge } from './ui';
@@ -30,7 +31,13 @@ export default function Layout({ children }) {
   const pendingInvites = invitationsForUser(user.id).length;
   const unread = unreadNotifications(activeGroup.id, user.id);
   const chatUnread = internalUnreadTotal(activeGroup, user); // canais + conversas individuais
-  const poolCount = tech ? unassignedTickets(activeGroup.id).length : 0;
+  // fila = sem atribuição + (para o suporte) triagem e validação pendentes (v0.0.6)
+  const poolCount = tech
+    ? unassignedTickets(activeGroup.id).length +
+      (role === 'suporte'
+        ? ticketsAwaitingTriage(activeGroup.id).length + ticketsAwaitingValidation(activeGroup.id).length
+        : 0)
+    : 0;
 
   // ----- menus (sem ícones — minimalismo) -----
   const menus = [
@@ -43,7 +50,7 @@ export default function Layout({ children }) {
         { to: '/tickets', label: 'Todos os chamados' },
         { to: '/tickets/new', label: 'Abrir chamado' },
         tech && { to: '/assigned', label: 'Atribuídos a mim' },
-        tech && { to: '/pool', label: 'Não atribuídos', badge: poolCount, soft: true },
+        tech && { to: '/pool', label: 'Fila de chamados', badge: poolCount, soft: true },
       ].filter(Boolean),
     },
     tech ? {

@@ -33,10 +33,10 @@ npm run lint     # oxlint
 
 | Login | Papel | Serve para testar |
 |-------|-------|-------------------|
-| `ana` | Suporte | Administração completa: grupos, categorias, sistemas, serviços, convites, ranking, auditoria, atendimentos |
-| `bruno` | Desenvolvedor | Categoria Desktop; pegar chamados do pool; enviar para análise |
-| `carla` | Desenvolvedor | Categoria Web |
-| `davi` | Solicitante | Abre chamados (Itajubá), alerta de urgência, aprova/rejeita análise |
+| `ana` | Suporte | Administração completa + **triagem e validação** de chamados, ranking, auditoria, atendimentos |
+| `bruno` | Desenvolvedor | Categoria Desktop; pegar chamados da fila; finalizar com resumo da correção |
+| `carla` | Desenvolvedor | Categoria Web — tem um chamado **aguardando validação** do suporte |
+| `davi` | Solicitante | Abre chamados (Itajubá), alerta de urgência, **avalia** chamados concluídos |
 | `elis` | Solicitante | Também de Itajubá — valida a visão "chamados da minha cidade" |
 | `fabio` | Desenvolvedor | **Tem convite pendente** — valida o fluxo de aceitar/recusar |
 
@@ -72,19 +72,22 @@ usado tanto pela UI quanto pelas regras — nunca há regra duplicada.
 | Criar serviços (modelos) | ✅ | ✅ | ❌ |
 | Criar chamado | ✅ | ✅ | ✅ |
 | Criar chamado **em nome de** um solicitante | ✅ | ✅ | — |
-| Atribuir chamado a alguém | ✅ | só "pegar" p/ si | ❌ |
+| **Triagem** do chamado (assumir / encaminhar) | ✅ | ❌ | ❌ |
+| Atribuir chamado a alguém (pós-triagem) | ✅ | só "pegar" p/ si (da sua categoria) | ❌ |
 | Mudar status / urgência / registrar atendimento no chamado | **só se for o responsável** | **só se for o responsável** | ❌ |
-| Escrever no chat do chamado | só se for o responsável | só se for o responsável | ✅ (autor) |
-| Enviar chamado para análise | ✅ (responsável) | ✅ (responsável) | ❌ |
-| Aprovar / rejeitar a análise | ❌ | ❌ | ✅ (autor) |
+| Escrever no chat do chamado | ✅ (hub da triagem/validação) | só se for o responsável | ✅ (autor) |
+| Finalizar chamado | ✅ (responsável — encerra direto) | ✅ (responsável — **resumo obrigatório**, vai à validação) | ❌ |
+| **Validar** (aprovar/rejeitar) a correção do dev | ✅ | ❌ | ❌ |
+| **Avaliar** o chamado concluído (estrelas/comentário) | ❌ | ❌ | ✅ (autor) |
 | Enviar alerta de urgência | ❌ | ❌ | ✅ (autor) |
 | Registro de atendimentos avulsos (página) | ✅ | ❌ | ❌ |
 | Ranking e auditoria | ✅ | ❌ | ❌ |
 
 **Regra central de segurança de operação:** dentro de um chamado, as ações de trabalho
-(status, urgência, atendimentos e chat) são liberadas **apenas para o técnico responsável**.
-Se ninguém está atribuído, só o solicitante pode escrever. O suporte continua podendo
-**reatribuir** o chamado (função supervisória), mas não executa as ações no lugar do responsável.
+(status, urgência, atendimentos) são liberadas **apenas para o técnico responsável**.
+O **suporte** é o hub do fluxo (triagem e validação): pode escrever no chat de qualquer
+chamado não encerrado e **reatribuir** (função supervisória), mas não executa as ações
+de trabalho no lugar do responsável.
 
 ---
 
@@ -169,13 +172,20 @@ description      → HTML (editor rico, com imagens em data URL)
 type             → Solicitação | Erro | Dúvida | Melhoria | Ajuste
 categoryId       → área de desenvolvimento
 systemId         → sistema afetado
-status           → aberto | em_andamento | aguardando | em_analise | concluido
+status           → triagem | aberto | em_andamento | aguardando | validacao | concluido
 urgency          → baixa | media | alta
 urgentAlert      → alerta disparado pelo solicitante
 createdBy        → quem registrou (pode ser um técnico)
 requesterId      → o SOLICITANTE do chamado (pode ser ≠ de createdBy)
 requesterName    → nome livre, quando o solicitante não é cadastrado
-assignedTo       → técnico responsável
+assignedTo       → técnico responsável (definido na TRIAGEM)
+suggestedTo      → sugestão de responsável vinda do serviço (para a triagem)
+supportTicket    → true quando o suporte assumiu na triagem
+triage           → { by, at, decision: 'suporte'|'dev'|'pool' }
+resolutionSummary→ resumo da correção (obrigatório p/ dev finalizar)
+rejections       → nº de rejeições na validação (+ lastRejection { by, at, note })
+validation       → { by, at, note } — aprovação do suporte
+feedback         → { stars 1..5, text, by, at } — avaliação do solicitante
 serviceId, cidade, attendances[], createdAt, updatedAt
 ```
 
@@ -200,22 +210,50 @@ O formulário tem:
   **inserção de imagens** (embutidas como data URL).
 - **Sistema afetado** e **Categoria**.
 - **Tipo** e **Urgência**.
-- **Técnico responsável** (só técnicos podem atribuir na criação).
 - **Solicitante** (só quando um técnico abre): escolher um solicitante **cadastrado** ou digitar o
   **nome de um não cadastrado**.
 - **Cidade** — travada: vem do cadastro do solicitante (o solicitante nunca a edita).
 
-**Ciclo de vida (máquina de estados):**
+> **v0.0.6 — sem atribuição na criação:** ninguém escolhe o responsável ao abrir o chamado.
+> **Todo chamado nasce em triagem** — o serviço escolhido pode, no máximo, **sugerir** um técnico
+> para a triagem.
+
+**Ciclo de vida — FLUXO PADRÃO (v0.0.6):**
 
 ```
-aberto → em_andamento → (aguardando) → em_analise → concluido
-                             ▲              │
-                             └──────────────┘  rejeitado pelo solicitante
+                        criação (qualquer papel)
+                                 │
+                                 ▼
+                            [triagem]  ← só o SUPORTE decide
+              ┌──────────────────┼───────────────────┐
+              ▼                  ▼                   ▼
+     🎧 suporte assume   → dev da categoria   📥 sem atribuição
+     (ticket de suporte)         │            [aberto] → coordenador/
+              │                  │             gerente atribui
+              │                  ▼                   │
+              │           [em_andamento] ◄───────────┘
+              │                  │ dev finaliza (RESUMO OBRIGATÓRIO)
+              │                  ▼
+              │             [validacao]  ← só o SUPORTE
+              │           aprova │  │ rejeita (rejections++)
+              │                  │  └────► volta [em_andamento] (mesmo dev)
+              ▼                  ▼
+        suporte finaliza → [concluido] → solicitante AVALIA (⭐ 1–5 e/ou comentário)
 ```
 
-- O responsável marca **Enviar para análise**.
-- O solicitante então **aprova** (vira `concluido`) ou **rejeita** (volta para `em_andamento`).
+- **Triagem** — o suporte analisa: assume como **ticket de suporte**, encaminha a um
+  **dev da categoria do chamado** ou envia **sem atribuição** (o coordenador define depois).
+- **Finalização** — o **dev** precisa descrever o **resumo da correção** (obrigatório) e o
+  chamado vai à **validação do suporte**; o **suporte** responsável encerra direto (ele é o
+  próprio validador).
+- **Validação** — o suporte **aprova** (encerra e avisa o solicitante) ou **rejeita** (volta ao
+  mesmo dev, com **contador de rejeições** visível: "este chamado já foi rejeitado N vezes").
+- **Avaliação** — no chamado concluído, o solicitante dá **estrelas (1–5)** e/ou **comentário**.
 - O solicitante pode ligar/desligar um **alerta de urgência** (🚨), que destaca o chamado.
+- **Devs só assumem chamados da própria categoria** — vale para triagem, atribuição por
+  gerente e o botão "Pegar" da fila.
+- **Subchamados** (etapas de workflow) são trabalho interno: seguem o ciclo simples
+  (sem triagem/validação) — a validação acontece no chamado principal.
 
 > **Encerramento (v0.0.3):** um chamado `concluido` fica **encerrado** — o chat é fechado e
 > **nenhuma edição** é possível (status, urgência, atendimentos). Como saída de emergência,
@@ -232,7 +270,8 @@ aberto → em_andamento → (aguardando) → em_analise → concluido
 **Páginas de chamados:**
 - **Chamados** — lista com busca, filtro por status e por categoria.
 - **📌 Atribuídos a mim** — a fila pessoal do técnico.
-- **📥 Não atribuídos** (pool) — chamados sem dono, visíveis a todos os técnicos, com botão "Pegar".
+- **📥 Fila de chamados** — para o suporte: **🧭 aguardando triagem**, **🔎 aguardando validação**
+  e **📥 sem atribuição**; para o dev: apenas os sem atribuição (com "Pegar" restrito à categoria).
 
 ### 6.2 Serviços (modelos de chamado)
 
@@ -241,13 +280,15 @@ urgência e atribuição automática**. Cada sistema pode ter **vários serviço
 "Erro no site", "Melhoria no site", "Ajuste de configuração"), e é assim que eles aparecem na
 abertura do chamado.
 
-**Atribuição automática (v0.0.3)** — três modos:
+**Atribuição do serviço (v0.0.6 — vira SUGESTÃO para a triagem):**
 
 | Modo | O que faz |
 |------|-----------|
-| **Nenhuma** | O chamado nasce sem responsável e cai no pool de não atribuídos. |
-| **Técnico fixo** | Sempre vai para a mesma pessoa. |
-| **Por categoria** | **Distribui automaticamente** para o **desenvolvedor daquela categoria que estiver com menos chamados ativos** — balanceamento de carga, sem precisar escolher a pessoa. |
+| **Nenhuma** | O chamado entra na triagem sem sugestão de responsável. |
+| **Técnico fixo** | A triagem abre com essa pessoa **pré-selecionada** ("sugerido pelo serviço"). |
+| **Por categoria** | Sugere o **dev daquela categoria com menos chamados ativos** — balanceamento de carga; o suporte confirma na triagem. |
+
+> Em **subchamados** (etapas de workflow) a atribuição continua **direta**, sem triagem.
 
 ### 6.3 Categorias e Sistemas
 
@@ -294,14 +335,19 @@ geradas automaticamente quando:
 |--------|----------------|
 | Nova **mensagem** no chat do chamado | a outra parte (solicitante ↔ responsável) |
 | **Status** alterado | solicitante e responsável |
-| Chamado **enviado para análise** | o **solicitante** (com destaque também no Painel) |
-| Chamado **atribuído** | o técnico responsável |
+| Chamado **criado** (entra na triagem) | todos os **suportes** do grupo |
+| Chamado **triado sem atribuição** | os **gerentes** (cabe a eles atribuir) |
+| Chamado **atribuído** (triagem ou pós-triagem) | o técnico responsável |
+| Dev **finalizou** (aguarda validação) | todos os **suportes** do grupo |
+| Suporte **aprovou / rejeitou** a validação | o **dev** (e, na aprovação, o solicitante) |
+| Chamado **concluído** | o **solicitante** (convite para avaliar) |
+| Solicitante **avaliou** | o responsável |
 | **Alerta de urgência** ligado | o responsável |
-| Solicitante **aprovou / rejeitou** | o responsável |
 
-Além disso, a barra lateral mostra contadores ao vivo de **chat interno não lido** (por canal também)
-e da **fila de não atribuídos**. Para o solicitante, o Painel exibe um **aviso destacado** quando há
-chamados aguardando a análise dele.
+Além disso, a barra mostra contadores ao vivo de **chat interno não lido** (por canal também) e da
+**fila de chamados** (sem atribuição + triagem/validação para o suporte). O Painel exibe avisos
+destacados: para o **suporte**, chamados aguardando triagem; para o **solicitante**, chamados
+concluídos aguardando avaliação.
 
 ### 6.6 Painel (dashboard)
 

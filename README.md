@@ -23,9 +23,9 @@ npm run lint     # oxlint
 | Login   | Papel        | O que faz                                                        |
 |---------|--------------|------------------------------------------------------------------|
 | `ana`   | Suporte      | Administração completa: grupos, categorias, sistemas, serviços, cidades, SLAs, workflows, membros, permissões, ranking, auditoria |
-| `bruno` | Dev          | Atende Desktop, pega chamados do pool, envia para análise        |
-| `carla` | Dev          | Atende Web                                                        |
-| `davi`  | Solicitante  | Abre chamados (Itajubá), alerta de urgência, aprova/rejeita análise |
+| `bruno` | Dev          | Atende Desktop, pega chamados da fila, finaliza com **resumo da correção** |
+| `carla` | Dev          | Atende Web — tem um chamado **aguardando validação** do suporte   |
+| `davi`  | Solicitante  | Abre chamados (Itajubá), alerta de urgência, **avalia** chamados concluídos |
 | `elis`  | Solicitante  | Solicitante de Itajubá (vê também os chamados da cidade)          |
 | `fabio` | Dev          | **Tem um convite pendente** — logue e veja o fluxo de aceite (RP02) |
 
@@ -39,15 +39,20 @@ na página **Equipe** — onde também se marcam **⭐ gerentes** e se configura
 **permissões do grupo** (exclusão de chamados, urgência, atribuição).
 
 - **Suporte** — administra o grupo (categorias, sistemas, serviços, cidades, SLAs, workflows,
-  membros, permissões); atribui e reabre chamados; ranking, auditoria e atendimentos avulsos.
-- **Dev** — atende suas categorias, pega chamados do **pool**, envia para análise do solicitante,
+  membros, permissões); faz a **triagem** e a **validação** de todos os chamados; atribui e
+  reabre chamados; ranking, auditoria e atendimentos avulsos.
+- **Dev** — atende chamados **da sua categoria** (triados para ele ou pegos da fila),
+  finaliza com **resumo da correção obrigatório** (vai à validação do suporte),
   solicita **análise técnica** ao suporte, ganha XP (gamificação).
-- **⭐ Gerente** — técnico que também pode **atribuir chamados**, conforme a permissão do grupo.
-- **Solicitante** — abre chamados, envia **alerta de urgência**, **aprova/rejeita** a análise;
-  vê os seus + os da sua cidade; no chat, participa apenas de **conversas individuais (DM)**.
+- **⭐ Gerente** — técnico que também pode **atribuir chamados** da fila, conforme a permissão do grupo.
+- **Solicitante** — abre chamados, envia **alerta de urgência**, **avalia** o chamado concluído
+  (⭐ 1–5 e/ou comentário); vê os seus + os da sua cidade; no chat, participa apenas de **DMs**.
 
-> Dentro de um chamado, as ações de trabalho (status, urgência, atendimentos, chat) são do
-> **técnico responsável**; um chamado concluído fica **encerrado** e só o suporte reabre.
+> **Fluxo padrão (v0.0.6):** todo chamado nasce **em triagem** — o suporte assume
+> (ticket de suporte), encaminha a um **dev da categoria** ou manda para a **fila sem
+> atribuição**. Dev finaliza → **validação do suporte** (rejeições contadas) → concluído →
+> avaliação do solicitante. Dentro de um chamado, as ações de trabalho são do **técnico
+> responsável**; um chamado concluído fica **encerrado** e só o suporte reabre.
 
 ## Principais novidades por versão
 
@@ -63,7 +68,10 @@ na página **Equipe** — onde também se marcam **⭐ gerentes** e se configura
 - **v0.0.6** — **código ÚNICO de acesso** por grupo (entrada sempre como solicitante; técnicos
   promovem depois); aba **Visão geral** na Equipe com **técnicos online** (presença) e categorias ×
   membros; novos widgets no painel (por sistema, por cidade, tempo médio de resolução, análises
-  pendentes, atendimentos dos últimos 7 dias).
+  pendentes, atendimentos dos últimos 7 dias); **FLUXO PADRÃO de chamados**: criação sem
+  atribuição → **triagem do suporte** (assumir / dev da categoria / fila) → finalização do dev
+  com **resumo obrigatório** → **validação do suporte** com **contador de rejeições** →
+  conclusão → **avaliação por estrelas** do solicitante.
 
 ## Estrutura do código
 

@@ -29,7 +29,7 @@ RP16 - O sistema deve fornecer um log de auditoria de cada movimentação realiz
 RP17 - Usuario suporte deve conseguir visualizar todos os tickets dos grupos que pertence, deve conseguir criar filtros para buscar tickets, deve tambem conseguir visualizar seus proprios tickets
 RP18 - O usuario desenvolvedor deve conseguir visualizar seus tickets atribuidos, tickets de sua categoria, tickets sem atribuição
 RP19 - O usuario solicitante deve conseguir visualizar seus proprios tickets criados e todos os tickets da cidade onde ele pertence.
-RP20 - Suporte e Desenvolvedor podem marcar tickets como concluido.
+RP20 - Suporte e Desenvolvedor podem marcar tickets como concluido. *(v0.0.6: refinado pelo Fluxo Padrão — o dev "finaliza" enviando para validação do suporte; ver RF07)*
 
 ## Requisitos de Conteudo do sistema
 RCS01 - O sistema deve permitir a criação de tickets
@@ -39,9 +39,22 @@ RCS04 - O sistema deve permitir a criação de serviços para automatizar criaç
 RCS05 - O sistema deve permitir que o solicitante envie um alerta de pedido de urgencia no ticket.
 RCS06 - O sistema deve permitir criação de tickets sem atribuição, Tickets sem atribuição devem aparecer para todos os devs, em uma página especifica para isso (tipo dashboard);
 RCS07 - O sistema deve fazer com que serviços sejam uma forma de padronizar criação de tickets, Exemplo: Criar um serviço para ticket de website - Padroniza a categoria do dev, padroniza as atribuições, também deve ser possivel padronizar o titulo, e criar mais de um serviço para um mesmo tipo de ticket website - Onde tem ticket para erro, ticket para melhoria, ticket para ajustes em configurações.
-RCS08 - O sistema deve permitir marcar ticket para "Analise" Assim o solicitante recebe-o de volta e verifica se foi feito, caso não, marca como rejeitado e volta para o desenvolvedor.
+RCS08 - ~~O sistema deve permitir marcar ticket para "Analise" Assim o solicitante recebe-o de volta e verifica se foi feito, caso não, marca como rejeitado e volta para o desenvolvedor.~~ *(substituído na v0.0.6: a validação passou a ser do SUPORTE — ver RF07/RF08; o solicitante agora AVALIA o chamado concluído — ver RF10)*
 RCS09 - O sistema deve ter uma visualização dos usuarios que mais criam solicitações, com filtros por cidade, etc...
 RCS10 - O sistema deve ter uma especie de gamificação para os devs, onde em seus perfis do grupo, mostra a quantidade de tickets finalizados, quantidade de tickets atribuidos, quanto mais finaliza mais xp ganha.
 RCS11 - O sistema deve mostrar no perfil do suporte do respectivo grupo, a quantidade de chamados atendidos por dia e no total.
 RCS12 - O sistema deve ter uma página ou algo do tipo para permitir o cadastro de chamados feito pelo suporte. Isso é especifico para o suporte, por exemplo: Suporte atendeu cliente cm itajuba, ele deve ser capaz de registrar isso. Cada chamado é registrado.
+
+## Requisitos do Fluxo Padrão de Tickets (v0.0.6)
+RF01 - Todo ticket criado deve, primeiramente, ser encaminhado ao SUPORTE para análise (status "Em triagem"). Ninguém escolhe o responsável na criação.
+RF02 - Na triagem, o suporte identifica se a demanda é de responsabilidade do desenvolvedor ou se pode ser realizada pelo próprio suporte.
+RF03 - Se o suporte consegue atender, ele assume o ticket: o ticket é marcado como "ticket de suporte", entra "em andamento" e o suporte vira o responsável (pode modificar, conversar no chat e finalizar).
+RF04 - Se o suporte não consegue atender, ele encaminha o ticket a um desenvolvedor OU o envia sem atribuição (a fila sem atribuição permite que o coordenador/gerente defina o responsável).
+RF05 - Só podem virar responsáveis por um ticket os desenvolvedores que pertencem à categoria do chamado (vale para triagem, atribuição do gerente e "pegar" da fila).
+RF06 - Serviços deixam de atribuir automaticamente: a atribuição do serviço vira uma SUGESTÃO exibida na triagem.
+RF07 - Ao finalizar, o desenvolvedor deve OBRIGATORIAMENTE descrever um resumo da correção; o ticket então retorna ao suporte para validação (status "Em validação").
+RF08 - Na validação, se rejeitado, o ticket volta ao mesmo desenvolvedor e recebe um informacional com o número de rejeições (ex.: "esse ticket já foi rejeitado 2 vezes"). Se aprovado, o ticket é concluído e o solicitante é informado.
+RF09 - O suporte responsável por um "ticket de suporte" finaliza direto (ele é o próprio validador).
+RF10 - No ticket concluído, o solicitante pode dar um feedback escrito e/ou por estrelas (1 a 5) como forma de avaliação.
+RF11 - Subchamados (etapas de workflow) são trabalho interno e seguem o ciclo simples, sem triagem/validação — a validação acontece no chamado principal.
 

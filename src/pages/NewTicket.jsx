@@ -17,7 +17,6 @@ export default function NewTicket() {
 
   const categories = categoriesForGroup(activeGroup.id);
   const systems = systemsForGroup(activeGroup.id);
-  const techs = groupMembers(activeGroup).filter((m) => m.role !== 'solicitante');
   const requesters = groupMembers(activeGroup).filter((m) => m.role === 'solicitante');
 
   const [step, setStep] = useState(systems.length ? 'system' : 'service');
@@ -32,9 +31,10 @@ export default function NewTicket() {
   const cities = cityList(activeGroup.id);
   const isSuporte = user.role === 'suporte';
 
+  // v0.0.6 — sem campo de atribuição: TODO chamado nasce na triagem do suporte
   const [form, setForm] = useState({
     title: '', description: '', type: 'Solicitação',
-    categoryId: '', urgency: 'media', cidade: user.cidade || '', assignTo: '',
+    categoryId: '', urgency: 'media', cidade: user.cidade || '',
   });
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const setField = (k, v) => setForm((f) => ({ ...f, [k]: v }));
@@ -272,22 +272,12 @@ export default function NewTicket() {
           </label>
         )}
 
-        {tech && (
-          <div className="field">
-            <label>Técnico responsável</label>
-            <select value={form.assignTo} onChange={set('assignTo')}>
-              <option value="">
-                {svcObj && (svcObj.assignMode === 'category' || svcObj.assignMode === 'user')
-                  ? '— Usar a atribuição do serviço —'
-                  : '— Sem atribuição (vai para o pool) —'}
-              </option>
-              {techs.map((m) => <option key={m.userId} value={m.userId}>{m.user.name} ({m.role})</option>)}
-            </select>
-            {svcObj?.assignMode === 'category' && (
-              <div className="hint">O serviço distribui automaticamente para o dev da categoria com menos chamados.</div>
-            )}
-          </div>
-        )}
+        <div className="alert alert-info" style={{ marginBottom: 14 }}>
+          🧭 Ao criar, o chamado entra na <b>fila de triagem do suporte</b>, que analisa e
+          define o responsável{svcObj && (svcObj.assignMode === 'category' || svcObj.assignMode === 'user')
+            ? ' (o serviço escolhido já sugere um técnico para a triagem)'
+            : ''}.
+        </div>
 
         <div className="row" style={{ justifyContent: 'flex-end', gap: 8 }}>
           <button type="button" onClick={() => navigate(-1)}>Cancelar</button>

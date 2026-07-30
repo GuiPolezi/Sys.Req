@@ -4,19 +4,23 @@ import { useAuth } from '../context/AuthContext';
 import { db } from '../lib/store';
 import {
   assignTicket, setStatus, setUrgency, addAttendance,
-  sendToReview, approveReview, rejectReview, toggleUrgentAlert, reopenTicket,
+  triageTicket, finishTicket, validateTicket, leaveFeedback,
+  toggleUrgentAlert, reopenTicket,
   ticketMessages, postTicketMessage,
-  groupMembers, isTech, can, isTicketOwner, isTicketClosed, canEditTicket, canChatOnTicket,
+  groupMembers, isTech, isTicketOwner, isTicketClosed, canEditTicket, canChatOnTicket,
   ticketRequesterId, STATUS, URGENCY,
   slaInfo, SLA_STATUS, childTickets, openChildTickets, nextWorkflowStep, advanceWorkflow,
   createSubticket, requestTechReview, respondTechReview,
   canAssignTickets, canChangeUrgency, canDeleteTickets, deleteTicket,
+  eligibleAssignees, categoriesForGroup,
 } from '../lib/domain';
 import { StatusBadge, UrgencyBadge, RoleBadge, Avatar, fmtDateTime } from '../components/ui';
 import { RichView } from '../components/RichText';
 
-// status ajustáveis manualmente (em_analise vem do botão "Enviar para análise")
-const MANUAL_STATUS = ['aberto', 'em_andamento', 'aguardando', 'concluido'];
+// Status ajustáveis manualmente pelo responsável. Concluir passa pelo botão
+// "Finalizar" (fluxo padrão); subchamados seguem o ciclo simples completo.
+const MANUAL_STATUS_MAIN = ['em_andamento', 'aguardando'];
+const MANUAL_STATUS_SUB = ['aberto', 'em_andamento', 'aguardando', 'concluido'];
 
 export default function TicketDetail() {
   const { id } = useParams();
@@ -45,8 +49,12 @@ export default function TicketDetail() {
   const assignee = ticket.assignedTo ? db.byId('users', ticket.assignedTo) : null;
   const cat = ticket.categoryId ? db.byId('categories', ticket.categoryId) : null;
   const sys = ticket.systemId ? db.byId('systems', ticket.systemId) : null;
-  const assignables = groupMembers(activeGroup).filter((m) => m.role !== 'solicitante');
+  // só quem pode virar responsável: suportes + devs da categoria do chamado
+  const assignables = eligibleAssignees(activeGroup, ticket);
   const requesterLabel = ticket.requesterName || author?.name;
+  const isSub = !!ticket.parentId;
+  const inTriage = ticket.status === 'triagem';
+  const inValidation = ticket.status === 'validacao';
 
   const sla = slaInfo(ticket);
   const parent = ticket.parentId ? db.byId('tickets', ticket.parentId) : null;
@@ -90,17 +98,24 @@ export default function TicketDetail() {
           🚨 <b>Alerta de urgência</b> enviado pelo solicitante — este chamado precisa de atenção imediata.
         </div>
       )}
-      {!closed && ticket.status === 'em_analise' && (
-        isRequester ? (
-          <div className="alert alert-review">
-            🔎 <b>Aguardando a sua análise.</b> O time marcou este chamado como resolvido —
-            confirme abaixo se está tudo certo ou rejeite para devolvê-lo.
-          </div>
-        ) : (
-          <div className="alert alert-info">
-            🔎 Em análise — aguardando o solicitante <b>{requesterLabel}</b> confirmar se foi resolvido.
-          </div>
-        )
+      {inTriage && (
+        <div className="alert alert-info">
+          🧭 <b>Em triagem.</b> {isSuporte
+            ? 'Analise o chamado e decida o encaminhamento no painel de triagem ao lado.'
+            : 'O suporte está analisando este chamado para definir o responsável.'}
+        </div>
+      )}
+      {inValidation && (
+        <div className="alert alert-review">
+          🔎 <b>Aguardando validação do suporte.</b> O desenvolvedor finalizou a correção —
+          {isSuporte ? ' revise o resumo e aprove ou rejeite ao lado.' : ' o suporte vai conferir antes de encerrar.'}
+        </div>
+      )}
+      {!closed && (ticket.rejections || 0) > 0 && (
+        <div className="alert alert-error">
+          ⚠️ Este chamado já foi <b>rejeitado {ticket.rejections} vez{ticket.rejections > 1 ? 'es' : ''}</b> na validação.
+          {ticket.lastRejection?.note && <> Último motivo: “{ticket.lastRejection.note}”</>}
+        </div>
       )}
 
       <div className="grid grid-sidebar" style={{ alignItems: 'start' }}>
@@ -118,6 +133,7 @@ export default function TicketDetail() {
               Solicitante <b>{requesterLabel}</b>
               {author && author.id !== ticket.requesterId && <> · registrado por {author.name}</>}
               {' · '}{fmtDateTime(ticket.createdAt)} · {ticket.type}
+              {ticket.supportTicket && <> · <span className="chip">🎧 Ticket de suporte</span></>}
               {sys && <> · <span className="chip">🖥️ {sys.name}</span></>}
               {cat && <> · <span className="chip">{cat.name}</span></>}
               {ticket.cidade && <> · 📍 {ticket.cidade}</>}
@@ -125,6 +141,37 @@ export default function TicketDetail() {
             <div className="divider" />
             <RichView html={ticket.description} />
           </div>
+
+          {/* resumo da correção (v0.0.6) — registrado pelo responsável ao finalizar */}
+          {ticket.resolutionSummary && (
+            <div className="card card-pad">
+              <h3 style={{ margin: 0 }}>🛠️ Resumo da correção</h3>
+              <p style={{ margin: '8px 0 0', fontSize: 14 }}>{ticket.resolutionSummary}</p>
+              {ticket.validation && (
+                <p className="muted small" style={{ margin: '8px 0 0' }}>
+                  ✅ Validado por <b>{db.byId('users', ticket.validation.by)?.name || 'suporte'}</b>
+                  {' · '}{fmtDateTime(ticket.validation.at)}
+                  {ticket.validation.note && <> · “{ticket.validation.note}”</>}
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* avaliação do solicitante (v0.0.6) */}
+          {ticket.feedback && (
+            <div className="card card-pad">
+              <h3 style={{ margin: 0 }}>⭐ Avaliação do solicitante</h3>
+              <p style={{ margin: '8px 0 0', fontSize: 14 }}>
+                {ticket.feedback.stars && (
+                  <span style={{ color: '#E3A93C', letterSpacing: 2 }}>
+                    {'★'.repeat(ticket.feedback.stars)}{'☆'.repeat(5 - ticket.feedback.stars)}
+                  </span>
+                )}
+                {ticket.feedback.text && <span style={{ display: 'block', marginTop: 6 }}>“{ticket.feedback.text}”</span>}
+              </p>
+              <p className="muted small" style={{ margin: '8px 0 0' }}>{fmtDateTime(ticket.feedback.at)}</p>
+            </div>
+          )}
 
           {/* subchamados / etapas do fluxo (v0.0.5) */}
           {tech && (children.length > 0 || nextStep || (owner && !closed)) && (
@@ -162,31 +209,33 @@ export default function TicketDetail() {
               </p>
             </div>
           )}
+          {/* triagem (v0.0.6) — o suporte decide o destino do chamado */}
+          {isSuporte && inTriage && (
+            <TriageCard ticket={ticket} user={user} group={activeGroup} onChange={bump} />
+          )}
+
+          {/* validação (v0.0.6) — o suporte confere a correção do dev */}
+          {isSuporte && inValidation && (
+            <ValidationCard ticket={ticket} user={user} onChange={bump} />
+          )}
+
           {/* ações do solicitante */}
           {isRequester && user.role === 'solicitante' && !closed && (
             <div className="card card-pad">
               <h3>Ações do solicitante</h3>
-              {ticket.status === 'em_analise' ? (
-                <>
-                  <p className="muted small">Confira se o problema foi realmente resolvido.</p>
-                  <div className="col" style={{ gap: 6 }}>
-                    <button className="btn-primary btn-sm" style={{ justifyContent: 'center' }}
-                      onClick={() => { approveReview(ticket.id, user); bump(); }}>👍 Aprovar e concluir</button>
-                    <button className="btn-sm btn-danger" style={{ justifyContent: 'center' }}
-                      onClick={() => { rejectReview(ticket.id, user); bump(); }}>👎 Rejeitar (voltar ao time)</button>
-                  </div>
-                  <p className="hint">Ao aprovar, o chamado é <b>encerrado</b> — o chat e as edições são bloqueados.</p>
-                </>
-              ) : (
-                <button
-                  className={ticket.urgentAlert ? 'btn-sm btn-danger' : 'btn-sm'}
-                  style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={() => { toggleUrgentAlert(ticket.id, !ticket.urgentAlert, user); bump(); }}
-                >
-                  {ticket.urgentAlert ? '🔕 Cancelar alerta de urgência' : '🚨 Enviar alerta de urgência'}
-                </button>
-              )}
+              <button
+                className={ticket.urgentAlert ? 'btn-sm btn-danger' : 'btn-sm'}
+                style={{ width: '100%', justifyContent: 'center' }}
+                onClick={() => { toggleUrgentAlert(ticket.id, !ticket.urgentAlert, user); bump(); }}
+              >
+                {ticket.urgentAlert ? '🔕 Cancelar alerta de urgência' : '🚨 Enviar alerta de urgência'}
+              </button>
             </div>
+          )}
+
+          {/* avaliação (v0.0.6) — solicitante avalia o chamado concluído */}
+          {isRequester && closed && !ticket.feedback && (
+            <FeedbackCard ticket={ticket} user={user} onChange={bump} />
           )}
 
           <div className="card card-pad">
@@ -203,21 +252,34 @@ export default function TicketDetail() {
               <p className="muted small" style={{ margin: 0 }}>Ninguém atribuído.</p>
             )}
 
-            {mayAssign && !closed && (
+            {inTriage && (
+              <p className="hint" style={{ marginTop: 10 }}>
+                O responsável é definido na <b>triagem do suporte</b>.
+              </p>
+            )}
+            {mayAssign && !closed && !inTriage && !inValidation && (
               <div className="field" style={{ marginTop: 12, marginBottom: 0 }}>
                 <label>Atribuir para</label>
-                <select value={ticket.assignedTo || ''} onChange={(e) => { assignTicket(ticket.id, e.target.value || null, user); bump(); }}>
+                <select value={ticket.assignedTo || ''} onChange={(e) => {
+                  try { assignTicket(ticket.id, e.target.value || null, user); bump(); }
+                  catch (err) { alert(err.message); }
+                }}>
                   <option value="">— Ninguém —</option>
                   {assignables.map((m) => (
                     <option key={m.userId} value={m.userId}>{m.user.name} ({m.role}{m.isManager ? ' · gerente' : ''})</option>
                   ))}
                 </select>
-                {!isSuporte && <div className="hint">Você pode atribuir por ser gerente.</div>}
+                <div className="hint">
+                  {isSuporte ? 'Devs listados: apenas os da categoria do chamado.' : 'Você pode atribuir por ser gerente.'}
+                </div>
               </div>
             )}
-            {user.role === 'dev' && !closed && ticket.assignedTo !== user.id && (
+            {user.role === 'dev' && ticket.status === 'aberto' && !ticket.assignedTo && (
               <button className="btn-primary btn-sm mt" style={{ width: '100%', justifyContent: 'center' }}
-                onClick={() => { assignTicket(ticket.id, user.id, user); bump(); }}>
+                onClick={() => {
+                  try { assignTicket(ticket.id, user.id, user); bump(); }
+                  catch (err) { alert(err.message); }
+                }}>
                 Pegar este chamado
               </button>
             )}
@@ -228,7 +290,7 @@ export default function TicketDetail() {
             <div className="card card-pad">
               <h3>Status</h3>
               <div className="col" style={{ gap: 6 }}>
-                {MANUAL_STATUS.map((k) => (
+                {(isSub ? MANUAL_STATUS_SUB : MANUAL_STATUS_MAIN).map((k) => (
                   <button key={k}
                     className={ticket.status === k ? 'btn-primary btn-sm' : 'btn-sm'}
                     style={{ justifyContent: 'flex-start' }}
@@ -240,17 +302,6 @@ export default function TicketDetail() {
                   </button>
                 ))}
               </div>
-
-              {can.sendToReview(user.role) && ['em_andamento', 'aguardando'].includes(ticket.status) && (
-                <button className="btn-sm mt" style={{ width: '100%', justifyContent: 'center' }}
-                  onClick={() => {
-                    try { sendToReview(ticket.id, user); bump(); }
-                    catch (err) { alert(err.message); }
-                  }}>
-                  🔎 Enviar para análise do solicitante
-                </button>
-              )}
-              {ticket.status === 'em_analise' && <p className="muted small mt">Aguardando aprovação do solicitante.</p>}
               {openChildren > 0 && (
                 <p className="hint mt">Há {openChildren} subchamado(s) em aberto — conclua as etapas antes de finalizar.</p>
               )}
@@ -266,7 +317,12 @@ export default function TicketDetail() {
             </div>
           )}
 
-          {tech && !canEdit && !closed && (
+          {/* finalização (v0.0.6) — dev envia p/ validação; suporte encerra direto */}
+          {!isSub && canEdit && ['em_andamento', 'aguardando'].includes(ticket.status) && (
+            <FinishCard ticket={ticket} user={user} isSuporte={isSuporte} onChange={bump} />
+          )}
+
+          {tech && !canEdit && !closed && !inTriage && !inValidation && (
             <div className="card card-pad">
               <p className="muted small" style={{ margin: 0 }}>
                 🔒 Alterar status, urgência e registrar atendimentos é liberado apenas para o <b>responsável</b> pelo chamado.
@@ -287,6 +343,183 @@ export default function TicketDetail() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------
+//  Triagem (v0.0.6) — o suporte analisa e decide o destino
+// -------------------------------------------------------------
+function TriageCard({ ticket, user, group, onChange }) {
+  const categories = categoriesForGroup(group.id);
+  const [categoryId, setCategoryId] = useState(ticket.categoryId || '');
+  const devs = groupMembers(group).filter((m) =>
+    m.role === 'dev' && (!categoryId || (m.categoryIds || []).includes(categoryId)));
+  const [devId, setDevId] = useState(
+    devs.some((m) => m.userId === ticket.suggestedTo) ? ticket.suggestedTo : (devs[0]?.userId || ''));
+
+  const decide = (decision) => {
+    try {
+      triageTicket(ticket.id, decision, user, {
+        categoryId: categoryId || null,
+        devId: decision === 'dev' ? devId : undefined,
+      });
+      onChange();
+    } catch (err) { alert(err.message); }
+  };
+
+  // categoria mudou → realinha o dev selecionado
+  const changeCategory = (id) => {
+    setCategoryId(id);
+    const list = groupMembers(group).filter((m) =>
+      m.role === 'dev' && (!id || (m.categoryIds || []).includes(id)));
+    setDevId(list.some((m) => m.userId === devId) ? devId : (list[0]?.userId || ''));
+  };
+
+  return (
+    <div className="card card-pad">
+      <h3>🧭 Triagem</h3>
+      <p className="muted small" style={{ marginTop: 4 }}>
+        Analise a demanda: o suporte resolve ou vai para o desenvolvimento?
+      </p>
+
+      <div className="field">
+        <label>Categoria do chamado</label>
+        <select value={categoryId} onChange={(e) => changeCategory(e.target.value)}>
+          <option value="">— Sem categoria —</option>
+          {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </div>
+
+      <button className="btn-primary btn-sm" style={{ width: '100%', justifyContent: 'center' }}
+        onClick={() => decide('suporte')}>
+        🎧 Assumir como ticket de suporte
+      </button>
+      <p className="hint" style={{ margin: '4px 0 10px' }}>Você vira o responsável e atende a demanda.</p>
+
+      <div className="field" style={{ marginBottom: 8 }}>
+        <label>Encaminhar para desenvolvedor</label>
+        <select value={devId} onChange={(e) => setDevId(e.target.value)} disabled={!devs.length}>
+          {devs.length === 0 && <option value="">Nenhum dev na categoria</option>}
+          {devs.map((m) => (
+            <option key={m.userId} value={m.userId}>
+              {m.user.name}{m.userId === ticket.suggestedTo ? ' (sugerido pelo serviço)' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      <button className="btn-sm" style={{ width: '100%', justifyContent: 'center' }}
+        disabled={!devs.length} onClick={() => decide('dev')}>
+        → Encaminhar ao desenvolvedor
+      </button>
+      <p className="hint" style={{ margin: '4px 0 10px' }}>Somente devs da categoria do chamado.</p>
+
+      <button className="btn-sm" style={{ width: '100%', justifyContent: 'center' }}
+        onClick={() => decide('pool')}>
+        📥 Encaminhar sem atribuição
+      </button>
+      <p className="hint" style={{ margin: '4px 0 0' }}>Vai para a fila — o coordenador define o responsável.</p>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------
+//  Validação (v0.0.6) — suporte aprova ou devolve ao dev
+// -------------------------------------------------------------
+function ValidationCard({ ticket, user, onChange }) {
+  const [note, setNote] = useState('');
+  const act = (approve) => {
+    if (!approve && !note.trim() &&
+      !confirm('Rejeitar sem descrever o motivo? O desenvolvedor receberá o chamado de volta.')) return;
+    try { validateTicket(ticket.id, approve, note, user); onChange(); }
+    catch (err) { alert(err.message); }
+  };
+  return (
+    <div className="card card-pad">
+      <h3>🔎 Validação do suporte</h3>
+      <p className="muted small" style={{ marginTop: 4 }}>
+        Confira o resumo da correção e o resultado antes de encerrar.
+      </p>
+      {(ticket.rejections || 0) > 0 && (
+        <p className="hint">Este chamado já foi rejeitado {ticket.rejections} vez{ticket.rejections > 1 ? 'es' : ''}.</p>
+      )}
+      <textarea value={note} onChange={(e) => setNote(e.target.value)}
+        placeholder="Observação da validação (recomendada ao rejeitar)" />
+      <div className="col mt" style={{ gap: 6 }}>
+        <button className="btn-primary btn-sm" style={{ justifyContent: 'center' }} onClick={() => act(true)}>
+          👍 Aprovar e concluir
+        </button>
+        <button className="btn-sm btn-danger" style={{ justifyContent: 'center' }} onClick={() => act(false)}>
+          👎 Rejeitar (devolver ao dev)
+        </button>
+      </div>
+      <p className="hint">Ao aprovar, o solicitante é avisado e pode avaliar o atendimento.</p>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------
+//  Finalização (v0.0.6) — dev envia p/ validação; suporte encerra
+// -------------------------------------------------------------
+function FinishCard({ ticket, user, isSuporte, onChange }) {
+  const [summary, setSummary] = useState('');
+  const finish = (e) => {
+    e.preventDefault();
+    try { finishTicket(ticket.id, summary, user); onChange(); }
+    catch (err) { alert(err.message); }
+  };
+  return (
+    <div className="card card-pad">
+      <h3>✔ Finalizar chamado</h3>
+      <form onSubmit={finish} className="col" style={{ gap: 8 }}>
+        <textarea value={summary} onChange={(e) => setSummary(e.target.value)}
+          placeholder={isSuporte
+            ? 'Resumo do atendimento (opcional)'
+            : 'Resumo da correção (obrigatório) — o que foi feito?'} />
+        <button className="btn-primary btn-sm" style={{ justifyContent: 'center' }}>
+          {isSuporte ? '✔ Finalizar e encerrar' : '✔ Finalizar e enviar para validação'}
+        </button>
+      </form>
+      <p className="hint">
+        {isSuporte
+          ? 'Como responsável de suporte, você encerra direto — o solicitante é avisado.'
+          : 'O chamado vai para a validação do suporte antes de ser encerrado.'}
+      </p>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------
+//  Avaliação (v0.0.6) — estrelas e/ou comentário do solicitante
+// -------------------------------------------------------------
+function FeedbackCard({ ticket, user, onChange }) {
+  const [stars, setStars] = useState(0);
+  const [hover, setHover] = useState(0);
+  const [text, setText] = useState('');
+  const send = (e) => {
+    e.preventDefault();
+    try { leaveFeedback(ticket.id, { stars, text }, user); onChange(); }
+    catch (err) { alert(err.message); }
+  };
+  return (
+    <div className="card card-pad">
+      <h3>⭐ Avalie o atendimento</h3>
+      <p className="muted small" style={{ marginTop: 4 }}>Como foi a resolução deste chamado?</p>
+      <div className="row" style={{ gap: 4, fontSize: 26, cursor: 'pointer', userSelect: 'none' }}>
+        {[1, 2, 3, 4, 5].map((n) => (
+          <span key={n} role="button"
+            style={{ color: n <= (hover || stars) ? '#E3A93C' : 'var(--muted)' }}
+            onMouseEnter={() => setHover(n)} onMouseLeave={() => setHover(0)}
+            onClick={() => setStars(n === stars ? 0 : n)}>
+            {n <= (hover || stars) ? '★' : '☆'}
+          </span>
+        ))}
+      </div>
+      <form onSubmit={send} className="col mt" style={{ gap: 8 }}>
+        <textarea value={text} onChange={(e) => setText(e.target.value)}
+          placeholder="Comentário (opcional se você der uma nota)" />
+        <button className="btn-primary btn-sm" style={{ justifyContent: 'center' }}>Enviar avaliação</button>
+      </form>
     </div>
   );
 }

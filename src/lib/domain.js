@@ -10,11 +10,14 @@ export const ROLES = {
   solicitante: { label: 'Solicitante', color: '#2FA8A8' },
 };
 
+// v0.0.6 — fluxo padrão: triagem → atendimento → validação → concluído.
+// 'aberto' passa a significar "triado, aguardando responsável" (fila/pool).
 export const STATUS = {
+  triagem: { label: 'Em triagem', color: '#0F9BD7' },
   aberto: { label: 'Aberto', color: '#E06A4E' },
   em_andamento: { label: 'Em andamento', color: '#E3A93C' },
   aguardando: { label: 'Aguardando', color: '#2FA8A8' },
-  em_analise: { label: 'Em análise', color: '#7A74C9' },
+  validacao: { label: 'Em validação', color: '#7A74C9' },
   concluido: { label: 'Concluído', color: '#34B27A' },
 };
 
@@ -35,7 +38,8 @@ export const can = {
   manageGroup: (role) => role === 'suporte',
   createService: (role) => isTech(role),
   concludeTicket: (role) => isTech(role),
-  sendToReview: (role) => isTech(role),
+  triageTicket: (role) => role === 'suporte',   // triagem é do suporte (v0.0.6)
+  validateTicket: (role) => role === 'suporte', // validação também
   leaveGroup: (role) => role !== 'solicitante',
   viewMembers: (role) => role !== 'solicitante',
   registerAttendance: (role) => role === 'suporte',
@@ -54,13 +58,18 @@ export function isTicketOwner(ticket, user) {
   return !!ticket.assignedTo && ticket.assignedTo === user.id;
 }
 // Só o responsável edita status/urgência/atendimentos — e nunca após encerrado.
+// Em triagem/validação o chamado está "na mão do suporte": edição manual bloqueada.
 export function canEditTicket(ticket, user) {
-  return !isTicketClosed(ticket) && isTicketOwner(ticket, user);
+  if (isTicketClosed(ticket)) return false;
+  if (ticket.status === 'triagem' || ticket.status === 'validacao') return false;
+  return isTicketOwner(ticket, user);
 }
-// Chat: solicitante (autor) sempre; técnico só se for o responsável. Nunca após encerrado.
+// Chat: solicitante (autor) sempre; suporte sempre (é o hub da triagem/validação);
+// dev só se for o responsável. Nunca após encerrado.
 export function canChatOnTicket(ticket, user) {
   if (isTicketClosed(ticket)) return false;
   if (user.role === 'solicitante') return ticket.createdBy === user.id || ticket.requesterId === user.id;
+  if (user.role === 'suporte') return true;
   return isTicketOwner(ticket, user);
 }
 // O solicitante do chamado (para notificações)
@@ -345,7 +354,10 @@ export function removeMember(groupId, userId, actor) {
   const members = group.members.filter((m) => m.userId !== userId);
   db.update('groups', groupId, { members });
   db.filter('tickets', (t) => t.groupId === groupId && t.assignedTo === userId)
-    .forEach((t) => db.update('tickets', t.id, { assignedTo: null, status: t.status === 'concluido' ? 'concluido' : 'aberto' }));
+    .forEach((t) => db.update('tickets', t.id, {
+      assignedTo: null,
+      status: ['concluido', 'triagem'].includes(t.status) ? t.status : 'aberto',
+    }));
   logAudit(groupId, actor.id, 'membro.removido', `${who} foi removido do grupo.`);
 }
 
@@ -392,7 +404,10 @@ export function leaveGroup(groupId, user) {
   const members = group.members.filter((m) => m.userId !== user.id);
   db.update('groups', groupId, { members });
   db.filter('tickets', (t) => t.groupId === groupId && t.assignedTo === user.id)
-    .forEach((t) => db.update('tickets', t.id, { assignedTo: null }));
+    .forEach((t) => db.update('tickets', t.id, {
+      assignedTo: null,
+      status: ['concluido', 'triagem'].includes(t.status) ? t.status : 'aberto',
+    }));
   logAudit(groupId, user.id, 'membro.saiu', `${user.name} saiu do grupo.`);
 }
 
@@ -855,6 +870,29 @@ export function createSubticket(parentId, data, actor) {
 // ------------------------------------------------------------
 //  TICKETS
 // ------------------------------------------------------------
+// Suportes do grupo (membros com papel 'suporte')
+export function supportsOf(group) {
+  return group.members.filter((m) => m.role === 'suporte');
+}
+
+function notifySupports(group, exceptId, type, text, ticketId = null) {
+  supportsOf(group)
+    .filter((m) => m.userId !== exceptId)
+    .forEach((m) => notify(group.id, m.userId, type, text, ticketId));
+}
+
+// Quem pode virar RESPONSÁVEL por um chamado (v0.0.6):
+// qualquer suporte + devs que atuam na categoria do chamado
+// (sem categoria definida, qualquer dev do grupo).
+export function eligibleAssignees(group, ticket) {
+  return groupMembers(group).filter((m) => {
+    if (m.role === 'suporte') return true;
+    if (m.role !== 'dev') return false;
+    if (!ticket.categoryId) return true;
+    return (m.categoryIds || []).includes(ticket.categoryId);
+  });
+}
+
 export function createTicket(groupId, data, author, serviceId = null) {
   const group = db.byId('groups', groupId);
   const service = serviceId ? db.byId('services', serviceId) : null;
@@ -881,13 +919,18 @@ export function createTicket(groupId, data, author, serviceId = null) {
   const sys = systemId ? db.byId('systems', systemId) : null;
   const categoryId = data.categoryId || service?.categoryId || sys?.categoryId || null;
 
-  // atribuição: escolha explícita > serviço (técnico fixo ou balanceado por categoria)
-  let assignedTo = data.assignTo || null;
-  if (!assignedTo && service) {
+  // v0.0.6 — FLUXO PADRÃO: todo chamado nasce EM TRIAGEM, sem responsável.
+  // A atribuição do serviço vira apenas uma SUGESTÃO para a triagem do suporte.
+  // Exceção: subchamados (etapas internas de fluxo) seguem o ciclo simples,
+  // com atribuição direta — a validação acontece no chamado principal.
+  const isSub = !!data.parentId;
+  let suggestedTo = data.assignTo || null;
+  if (!suggestedTo && service) {
     const mode = service.assignMode || (service.assignTo ? 'user' : 'none');
-    if (mode === 'user') assignedTo = service.assignTo || null;
-    else if (mode === 'category') assignedTo = pickDevForCategory(group, service.assignCategoryId);
+    if (mode === 'user') suggestedTo = service.assignTo || null;
+    else if (mode === 'category') suggestedTo = pickDevForCategory(group, service.assignCategoryId);
   }
+  const assignedTo = isSub ? suggestedTo : null;
 
   // número sequencial por grupo (v0.0.5)
   const number = db.filter('tickets', (t) => t.groupId === groupId)
@@ -904,13 +947,21 @@ export function createTicket(groupId, data, author, serviceId = null) {
     type: data.type || service?.ticketType || 'Solicitação',
     categoryId,
     systemId,
-    status: assignedTo ? 'em_andamento' : 'aberto',
+    status: isSub ? (assignedTo ? 'em_andamento' : 'aberto') : 'triagem',
     urgency,
     urgentAlert: false,
     createdBy: author.id,
     requesterId,
     requesterName,
     assignedTo,
+    suggestedTo: isSub ? null : suggestedTo, // sugestão do serviço p/ triagem
+    supportTicket: false,      // marcado na triagem quando o suporte assume
+    triage: null,              // { by, at, decision: 'suporte'|'dev'|'pool' }
+    resolutionSummary: '',     // resumo da correção (obrigatório p/ dev finalizar)
+    rejections: 0,             // quantas vezes a validação rejeitou
+    lastRejection: null,       // { by, at, note }
+    validation: null,          // { by, at, note } — aprovação do suporte
+    feedback: null,            // { stars, text, by, at } — avaliação do solicitante
     serviceId: serviceId || null,
     slaId: sla?.id || null,
     workflowId: data.workflowId || service?.workflowId || null,
@@ -924,9 +975,14 @@ export function createTicket(groupId, data, author, serviceId = null) {
   };
   db.insert('tickets', ticket);
   logAudit(groupId, author.id, 'ticket.criado',
-    `#${ticket.id.slice(-4)} "${ticket.title}"${service ? ` (serviço ${service.name})` : ''}.`);
-  if (assignedTo && assignedTo !== author.id)
-    notify(groupId, assignedTo, 'atribuicao', `Novo chamado atribuído a você: "${ticket.title}"`, ticket.id);
+    `#${ticket.number} "${ticket.title}"${service ? ` (serviço ${service.name})` : ''}.`);
+  if (isSub) {
+    if (assignedTo && assignedTo !== author.id)
+      notify(groupId, assignedTo, 'atribuicao', `Novo chamado atribuído a você: "${ticket.title}"`, ticket.id);
+  } else {
+    notifySupports(group, author.id, 'triagem',
+      `🧭 Novo chamado aguardando triagem: "${ticket.title}"`, ticket.id);
+  }
   return db.byId('tickets', ticket.id);
 }
 
@@ -935,15 +991,33 @@ export function updateTicket(id, patch) {
 }
 
 export function assignTicket(id, userId, actor) {
+  const current = db.byId('tickets', id);
+  if (current.status === 'triagem')
+    throw new Error('Este chamado ainda está em triagem — o suporte decide o encaminhamento.');
+  if (userId) {
+    const group = db.byId('groups', current.groupId);
+    const mem = membership(group, userId);
+    if (!mem || mem.role === 'solicitante')
+      throw new Error('O responsável precisa ser um técnico do grupo.');
+    // devs só assumem chamados da própria categoria (v0.0.6)
+    if (mem.role === 'dev' && current.categoryId && !(mem.categoryIds || []).includes(current.categoryId))
+      throw new Error('Este desenvolvedor não atua na categoria do chamado.');
+  }
   const t = updateTicket(id, { assignedTo: userId, status: userId ? 'em_andamento' : 'aberto' });
   const who = userId ? (db.byId('users', userId)?.name || '?') : 'ninguém';
-  logAudit(t.groupId, actor?.id, 'ticket.atribuido', `#${id.slice(-4)} → ${who}.`);
+  logAudit(t.groupId, actor?.id, 'ticket.atribuido', `#${t.number || id.slice(-4)} → ${who}.`);
   if (userId && userId !== actor?.id)
     notify(t.groupId, userId, 'atribuicao', `Chamado atribuído a você: "${t.title}"`, t.id);
   return t;
 }
 
 export function setStatus(id, status, actor) {
+  const current = db.byId('tickets', id);
+  // etapas do fluxo padrão só mudam pelas ações próprias (triagem/finalizar/validar)
+  if (!current.parentId && ['triagem', 'validacao', 'concluido'].includes(status))
+    throw new Error('Use as ações do fluxo (triagem, finalizar, validação) para chegar a este status.');
+  if (current.status === 'triagem')
+    throw new Error('Este chamado está em triagem — realize a triagem antes de alterar o status.');
   // um chamado com subchamados abertos não pode ser concluído (fluxo pai/filho)
   if (status === 'concluido' && openChildTickets(id).length > 0)
     throw new Error('Este chamado tem subchamados abertos. Conclua as etapas antes de finalizá-lo.');
@@ -1009,31 +1083,163 @@ export function toggleUrgentAlert(id, on, actor) {
   return t;
 }
 
-export function sendToReview(id, actor) {
-  if (openChildTickets(id).length > 0)
-    throw new Error('Este chamado tem subchamados abertos. Conclua as etapas antes de enviar para análise.');
-  const t = updateTicket(id, { status: 'em_analise' });
-  logAudit(t.groupId, actor?.id, 'ticket.analise', `#${id.slice(-4)} enviado para análise.`);
-  const req = ticketRequesterId(t);
-  if (req && req !== actor?.id)
-    notify(t.groupId, req, 'analise', `O chamado "${t.title}" aguarda sua análise. Confirme se foi resolvido.`, t.id);
-  return t;
+// ------------------------------------------------------------
+//  FLUXO PADRÃO (v0.0.6)
+//  criação → TRIAGEM (suporte) → atendimento → FINALIZAÇÃO →
+//  VALIDAÇÃO (suporte, quando o dev atende) → CONCLUÍDO → AVALIAÇÃO
+// ------------------------------------------------------------
+
+// Triagem — o suporte analisa e decide o destino do chamado:
+//  'suporte' → ele mesmo assume (vira ticket de suporte)
+//  'dev'     → encaminha a um dev da categoria (opts.devId)
+//  'pool'    → fila sem atribuição (coordenador/gerente define depois)
+// opts.categoryId permite ajustar a categoria durante a análise.
+export function triageTicket(ticketId, decision, actor, opts = {}) {
+  const t = db.byId('tickets', ticketId);
+  const group = db.byId('groups', t.groupId);
+  if (roleInGroup(group, actor.id, actor.role) !== 'suporte')
+    throw new Error('Apenas o suporte realiza a triagem.');
+  if (t.status !== 'triagem') throw new Error('Este chamado não está em triagem.');
+
+  const patch = { triage: { by: actor.id, at: nowISO(), decision } };
+  if (opts.categoryId !== undefined) patch.categoryId = opts.categoryId || null;
+  const categoryId = patch.categoryId !== undefined ? patch.categoryId : t.categoryId;
+
+  if (decision === 'suporte') {
+    Object.assign(patch, { supportTicket: true, assignedTo: actor.id, status: 'em_andamento' });
+  } else if (decision === 'dev') {
+    if (!opts.devId) throw new Error('Escolha o desenvolvedor responsável.');
+    const mem = membership(group, opts.devId);
+    if (!mem || mem.role !== 'dev')
+      throw new Error('O responsável precisa ser um desenvolvedor do grupo.');
+    if (categoryId && !(mem.categoryIds || []).includes(categoryId))
+      throw new Error('Este desenvolvedor não atua na categoria do chamado.');
+    Object.assign(patch, { supportTicket: false, assignedTo: opts.devId, status: 'em_andamento' });
+  } else if (decision === 'pool') {
+    Object.assign(patch, { supportTicket: false, assignedTo: null, status: 'aberto' });
+  } else {
+    throw new Error('Decisão de triagem inválida.');
+  }
+
+  const updated = updateTicket(ticketId, patch);
+  const num = `#${updated.number || ticketId.slice(-4)}`;
+  if (decision === 'suporte') {
+    logAudit(t.groupId, actor.id, 'ticket.triagem', `${num} triado — assumido pelo suporte.`);
+  } else if (decision === 'dev') {
+    const who = db.byId('users', opts.devId)?.name || '?';
+    logAudit(t.groupId, actor.id, 'ticket.triagem', `${num} triado — encaminhado ao dev ${who}.`);
+    notify(t.groupId, opts.devId, 'atribuicao', `Chamado atribuído a você na triagem: "${updated.title}"`, ticketId);
+  } else {
+    logAudit(t.groupId, actor.id, 'ticket.triagem', `${num} triado — enviado à fila sem atribuição.`);
+    // avisa os gerentes: cabe a eles definir o responsável
+    group.members.filter((m) => m.isManager && m.userId !== actor.id)
+      .forEach((m) => notify(t.groupId, m.userId, 'triagem',
+        `📥 Chamado sem atribuição aguardando responsável: "${updated.title}"`, ticketId));
+  }
+  const req = ticketRequesterId(updated);
+  if (req && req !== actor.id)
+    notify(t.groupId, req, 'status', `Seu chamado "${updated.title}" passou pela triagem e está em atendimento.`, ticketId);
+  return updated;
 }
 
-export function approveReview(id, actor) {
-  const t = updateTicket(id, { status: 'concluido', urgentAlert: false });
-  logAudit(t.groupId, actor?.id, 'ticket.aprovado', `#${id.slice(-4)} aprovado pelo solicitante — encerrado.`);
-  if (t.assignedTo && t.assignedTo !== actor?.id)
-    notify(t.groupId, t.assignedTo, 'aprovado', `✅ Solicitante aprovou o chamado "${t.title}". Encerrado.`, t.id);
-  return t;
+// Finalização pelo RESPONSÁVEL:
+//  - suporte (ticket de suporte): conclui direto — ele é o próprio validador;
+//  - dev: precisa descrever o RESUMO DA CORREÇÃO e o chamado vai à validação.
+export function finishTicket(ticketId, summary, actor) {
+  const t = db.byId('tickets', ticketId);
+  if (isTicketClosed(t)) throw new Error('Este chamado já está encerrado.');
+  if (!isTicketOwner(t, actor)) throw new Error('Apenas o responsável pode finalizar o chamado.');
+  if (!['em_andamento', 'aguardando'].includes(t.status))
+    throw new Error('O chamado não está em atendimento.');
+  if (openChildTickets(ticketId).length > 0)
+    throw new Error('Este chamado tem subchamados abertos. Conclua as etapas antes de finalizá-lo.');
+
+  const text = (summary || '').trim();
+  const role = roleInGroup(t.groupId, actor.id, actor.role);
+  const num = `#${t.number || ticketId.slice(-4)}`;
+
+  if (role === 'suporte') {
+    const updated = updateTicket(ticketId, {
+      status: 'concluido', urgentAlert: false,
+      resolutionSummary: text || t.resolutionSummary,
+      resolvedBy: actor.id, resolvedAt: nowISO(),
+    });
+    logAudit(t.groupId, actor.id, 'ticket.concluido', `${num} finalizado pelo suporte — encerrado.`);
+    const req = ticketRequesterId(updated);
+    if (req && req !== actor.id)
+      notify(t.groupId, req, 'concluido',
+        `✅ Seu chamado "${updated.title}" foi concluído. Avalie o atendimento!`, ticketId);
+    return updated;
+  }
+
+  // dev: resumo obrigatório + validação do suporte
+  if (!text) throw new Error('Descreva o resumo da correção — ele é obrigatório para enviar à validação.');
+  const updated = updateTicket(ticketId, { status: 'validacao', resolutionSummary: text, urgentAlert: false });
+  logAudit(t.groupId, actor.id, 'ticket.validacao', `${num} finalizado pelo dev — aguardando validação do suporte.`);
+  const group = db.byId('groups', t.groupId);
+  notifySupports(group, actor.id, 'validacao',
+    `🔎 Chamado aguardando validação: "${updated.title}"`, ticketId);
+  return updated;
 }
 
-export function rejectReview(id, actor) {
-  const t = updateTicket(id, { status: 'em_andamento', urgentAlert: false });
-  logAudit(t.groupId, actor?.id, 'ticket.rejeitado', `#${id.slice(-4)} rejeitado — voltou ao dev.`);
-  if (t.assignedTo && t.assignedTo !== actor?.id)
-    notify(t.groupId, t.assignedTo, 'rejeitado', `👎 Solicitante rejeitou o chamado "${t.title}". Voltou para você.`, t.id);
-  return t;
+// Validação pelo SUPORTE (chamados finalizados por dev):
+//  aprova → concluído (solicitante é avisado e pode avaliar);
+//  rejeita → volta ao MESMO dev, com contador de rejeições.
+export function validateTicket(ticketId, approve, note, actor) {
+  const t = db.byId('tickets', ticketId);
+  if (t.status !== 'validacao') throw new Error('Este chamado não aguarda validação.');
+  if (roleInGroup(t.groupId, actor.id, actor.role) !== 'suporte')
+    throw new Error('Apenas o suporte valida chamados.');
+
+  const n = (note || '').trim();
+  const num = `#${t.number || ticketId.slice(-4)}`;
+  if (approve) {
+    const updated = updateTicket(ticketId, {
+      status: 'concluido', urgentAlert: false,
+      validation: { by: actor.id, at: nowISO(), note: n },
+      resolvedBy: t.assignedTo, resolvedAt: nowISO(),
+    });
+    logAudit(t.groupId, actor.id, 'ticket.aprovado', `${num} validado pelo suporte — encerrado.`);
+    if (t.assignedTo && t.assignedTo !== actor.id)
+      notify(t.groupId, t.assignedTo, 'aprovado', `✅ Sua correção em "${updated.title}" foi validada. Encerrado.`, ticketId);
+    const req = ticketRequesterId(updated);
+    if (req && req !== actor.id)
+      notify(t.groupId, req, 'concluido',
+        `✅ Seu chamado "${updated.title}" foi resolvido e validado. Avalie o atendimento!`, ticketId);
+    return updated;
+  }
+
+  const rejections = (t.rejections || 0) + 1;
+  const updated = updateTicket(ticketId, {
+    status: 'em_andamento', rejections,
+    lastRejection: { by: actor.id, at: nowISO(), note: n },
+  });
+  logAudit(t.groupId, actor.id, 'ticket.rejeitado', `${num} rejeitado na validação (${rejections}ª vez) — voltou ao dev.`);
+  if (t.assignedTo && t.assignedTo !== actor.id)
+    notify(t.groupId, t.assignedTo, 'rejeitado',
+      `👎 A validação rejeitou "${updated.title}" (${rejections}ª rejeição). Voltou para você.${n ? ` Motivo: ${n}` : ''}`, ticketId);
+  return updated;
+}
+
+// Avaliação do SOLICITANTE em chamado concluído: estrelas (1–5) e/ou comentário.
+export function leaveFeedback(ticketId, { stars, text }, actor) {
+  const t = db.byId('tickets', ticketId);
+  if (t.status !== 'concluido') throw new Error('A avaliação fica disponível após a conclusão do chamado.');
+  if (ticketRequesterId(t) !== actor.id) throw new Error('Apenas o solicitante do chamado pode avaliá-lo.');
+  if (t.feedback) throw new Error('Este chamado já foi avaliado.');
+  const s = Number(stars) || 0;
+  const txt = (text || '').trim();
+  if (!s && !txt) throw new Error('Dê uma nota em estrelas ou escreva um comentário.');
+  if (s && (s < 1 || s > 5)) throw new Error('A nota vai de 1 a 5 estrelas.');
+  const updated = updateTicket(ticketId, {
+    feedback: { stars: s || null, text: txt, by: actor.id, at: nowISO() },
+  });
+  logAudit(t.groupId, actor.id, 'ticket.avaliado',
+    `#${t.number || ticketId.slice(-4)} avaliado pelo solicitante${s ? ` — ${s}★` : ''}.`);
+  if (t.assignedTo && t.assignedTo !== actor.id)
+    notify(t.groupId, t.assignedTo, 'avaliacao',
+      `⭐ O solicitante avaliou o chamado "${updated.title}"${s ? ` com ${s} estrela(s)` : ''}.`, ticketId);
+  return updated;
 }
 
 // Reabrir um chamado encerrado — exclusivo do suporte (evita travar o chamado por engano).
@@ -1085,14 +1291,25 @@ export function ticketsAssignedTo(groupId, userId) {
     });
 }
 
+// Fila sem atribuição: já triados ('aberto'), aguardando um responsável
 export function unassignedTickets(groupId) {
-  return db.filter('tickets', (t) => t.groupId === groupId && !t.assignedTo && t.status !== 'concluido');
+  return db.filter('tickets', (t) => t.groupId === groupId && !t.assignedTo && t.status === 'aberto');
 }
 
-// Chamados do solicitante que estão aguardando a análise dele
-export function ticketsAwaitingReview(groupId, userId) {
+// Fila de triagem do suporte (v0.0.6)
+export function ticketsAwaitingTriage(groupId) {
+  return db.filter('tickets', (t) => t.groupId === groupId && t.status === 'triagem');
+}
+
+// Fila de validação do suporte (chamados finalizados por dev)
+export function ticketsAwaitingValidation(groupId) {
+  return db.filter('tickets', (t) => t.groupId === groupId && t.status === 'validacao');
+}
+
+// Chamados concluídos do solicitante ainda sem avaliação
+export function ticketsAwaitingFeedback(groupId, userId) {
   return db.filter('tickets',
-    (t) => t.groupId === groupId && t.status === 'em_analise' && ticketRequesterId(t) === userId);
+    (t) => t.groupId === groupId && t.status === 'concluido' && !t.feedback && ticketRequesterId(t) === userId);
 }
 
 // ------------------------------------------------------------
@@ -1341,7 +1558,7 @@ export const DASH_WIDGETS_TECH = [
   { key: 'sistemas', label: 'Chamados por sistema' },
   { key: 'cidades', label: 'Chamados por cidade' },
   { key: 'tempo', label: 'Tempo médio de resolução' },
-  { key: 'analises', label: 'Análises pendentes' },
+  { key: 'analises', label: 'Triagem, validação e análises' },
   { key: 'equipe', label: 'Carga da equipe' },
   { key: 'sla', label: 'Situação de SLA' },
   { key: 'recentes', label: 'Atividade recente' },
