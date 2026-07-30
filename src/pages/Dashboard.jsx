@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
-  ticketsVisibleTo, categoriesForGroup, teamLoad, ticketsAwaitingReview, isTech,
+  ticketsVisibleTo, categoriesForGroup, teamLoad, ticketsAwaitingFeedback, isTech,
   getDashPrefs, saveDashPrefs, dashWidgetsFor, slaInfo, SLA_STATUS,
   systemsForGroup, attendancesForGroup,
   STATUS, URGENCY,
@@ -57,10 +57,10 @@ export default function Dashboard() {
 
   const greeting = { suporte: 'Visão geral da equipe', dev: 'Seus chamados e da sua área', solicitante: 'Meus chamados' }[user.role];
 
-  // carga da equipe (só técnicos) e análises pendentes (só solicitante)
+  // carga da equipe (só técnicos) e avaliações pendentes (só solicitante)
   const tech = isTech(user.role);
   const load = tech ? teamLoad(activeGroup) : [];
-  const awaiting = user.role === 'solicitante' ? ticketsAwaitingReview(activeGroup.id, user.id) : [];
+  const awaitingFeedback = user.role === 'solicitante' ? ticketsAwaitingFeedback(activeGroup.id, user.id) : [];
 
   // painel personalizável (v0.0.5): cada usuário escolhe seus widgets
   const [customizing, setCustomizing] = useState(false);
@@ -108,8 +108,9 @@ export default function Dashboard() {
     return { key: k, label: v.label, color: v.color, value: Math.round(avg * 10) / 10 };
   });
 
-  // análises pendentes (solicitante + técnica)
-  const pendingReview = tickets.filter((t) => t.status === 'em_analise');
+  // pendências do fluxo padrão (v0.0.6): triagem, validação e análise técnica
+  const pendingTriage = tickets.filter((t) => t.status === 'triagem');
+  const pendingValidation = tickets.filter((t) => t.status === 'validacao');
   const pendingTech = tickets.filter((t) => t.techReview?.status === 'pendente');
 
   // atendimentos dos últimos 7 dias (suporte)
@@ -137,19 +138,37 @@ export default function Dashboard() {
         <button className="btn-sm" onClick={() => setCustomizing(true)}>Personalizar painel</button>
       </div>
 
-      {/* aviso destacado: chamados aguardando a análise do solicitante */}
-      {awaiting.length > 0 && (
+      {/* aviso destacado: chamados concluídos aguardando a avaliação do solicitante */}
+      {awaitingFeedback.length > 0 && (
         <div className="card card-pad mb review-callout">
           <div className="row between wrap" style={{ gap: 10 }}>
             <div className="row" style={{ gap: 12 }}>
-              <span style={{ fontSize: 26 }}>🔎</span>
+              <span style={{ fontSize: 26 }}>⭐</span>
               <div>
-                <b>{awaiting.length} chamado(s) aguardando a sua análise</b>
-                <div className="muted small">O time marcou como resolvido — confirme se está tudo certo ou rejeite.</div>
+                <b>{awaitingFeedback.length} chamado(s) concluído(s) aguardando a sua avaliação</b>
+                <div className="muted small">Conte como foi o atendimento — estrelas e/ou comentário.</div>
               </div>
             </div>
-            <button className="btn-primary btn-sm" onClick={() => navigate(`/tickets/${awaiting[0].id}`)}>
-              Revisar agora →
+            <button className="btn-primary btn-sm" onClick={() => navigate(`/tickets/${awaitingFeedback[0].id}`)}>
+              Avaliar agora →
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* aviso destacado ao suporte: fila de triagem (v0.0.6) */}
+      {user.role === 'suporte' && pendingTriage.length > 0 && (
+        <div className="card card-pad mb review-callout">
+          <div className="row between wrap" style={{ gap: 10 }}>
+            <div className="row" style={{ gap: 12 }}>
+              <span style={{ fontSize: 26 }}>🧭</span>
+              <div>
+                <b>{pendingTriage.length} chamado(s) aguardando triagem</b>
+                <div className="muted small">Analise e encaminhe: suporte, desenvolvedor ou fila.</div>
+              </div>
+            </div>
+            <button className="btn-primary btn-sm" onClick={() => navigate('/pool')}>
+              Fazer triagem →
             </button>
           </div>
         </div>
@@ -266,13 +285,14 @@ export default function Dashboard() {
           )}
           {show('analises') && (
             <div className="card card-pad">
-              <h3>Análises pendentes</h3>
+              <h3>Triagem, validação e análises</h3>
               <div className="stats" style={{ marginTop: 10 }}>
-                <div className="stat"><div className="n" style={{ color: '#7A74C9' }}>{pendingReview.length}</div><div className="l">Aguardando solicitante</div></div>
+                <div className="stat"><div className="n" style={{ color: '#0F9BD7' }}>{pendingTriage.length}</div><div className="l">Em triagem</div></div>
+                <div className="stat"><div className="n" style={{ color: '#7A74C9' }}>{pendingValidation.length}</div><div className="l">Aguardando validação</div></div>
                 <div className="stat"><div className="n" style={{ color: '#7A74C9' }}>{pendingTech.length}</div><div className="l">Análise técnica</div></div>
               </div>
               <div className="col mt" style={{ gap: 4 }}>
-                {[...pendingReview, ...pendingTech].slice(0, 5).map((t) => (
+                {[...pendingValidation, ...pendingTriage, ...pendingTech].slice(0, 5).map((t) => (
                   <a key={t.id} className="small" style={{ cursor: 'pointer' }} onClick={() => navigate(`/tickets/${t.id}`)}>
                     #{t.number || ''} · {t.title}
                   </a>

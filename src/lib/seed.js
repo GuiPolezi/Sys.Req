@@ -6,7 +6,8 @@ import {
   createUser, createGroup, createCategory, createSystem, createTicket,
   joinGroupByCode, updateMemberCategories, createService, createClient,
   createCity, createSla, createWorkflow, setMemberManager, setMemberRole,
-  registerAttendance, createInvitation, sendToReview,
+  registerAttendance, createInvitation,
+  triageTicket, finishTicket, validateTicket, leaveFeedback,
   postTicketMessage, postInternalMessage,
 } from './domain';
 
@@ -100,32 +101,49 @@ export function seedIfNeeded() {
   createClient(group.id, { name: 'Cartório 1º Ofício', cidade: 'Itajubá', contact: '(35) 3622-0000' }, ana);
   createClient(group.id, { name: 'Cartório Central', cidade: 'Pouso Alegre', contact: '(35) 3421-1111' }, ana);
 
-  // --- tickets --------------------------------------------------
+  // --- tickets — cada etapa do FLUXO PADRÃO (v0.0.6) ------------
+  // t1: recém-criado, aguardando TRIAGEM do suporte
   const t1 = createTicket(group.id, {
     title: 'Siscam 9 não abre após atualização',
     description: '<p>Ao abrir o Siscam 9 aparece <b>erro de conexão com o banco</b>.</p>',
     type: 'Erro', categoryId: desktop.id, systemId: sSiscam9.id, urgency: 'alta',
   }, davi);
 
-  createTicket(group.id, {
+  // t2: triado como TICKET DE SUPORTE (ana assume e atende)
+  const t2 = createTicket(group.id, {
     title: 'Dúvida sobre lançamento no Siave',
     description: '<p>Como faço para estornar um lançamento no Siave?</p>',
     type: 'Dúvida', categoryId: desktop.id, urgency: 'baixa',
   }, elis);
+  triageTicket(t2.id, 'suporte', ana);
 
-  createTicket(group.id, {
+  // t3: triado SEM ATRIBUIÇÃO — o coordenador define o responsável
+  const t3 = createTicket(group.id, {
     title: 'Melhoria: filtro por data no site',
     description: '<p>Seria útil filtrar registros por período no site.</p>',
     type: 'Melhoria', categoryId: web.id, systemId: sSite.id, urgency: 'media',
   }, davi);
+  triageTicket(t3.id, 'pool', ana);
 
+  // t4: triado para a DEV da categoria; dev finalizou → aguarda VALIDAÇÃO
   const t4 = createTicket(group.id, {
     title: 'Ajuste no rodapé do site',
     description: '<p>Atualizar telefone de contato no rodapé.</p>',
     type: 'Ajuste', categoryId: web.id, systemId: sSite.id, urgency: 'media',
   }, elis);
-  db.update('tickets', t4.id, { assignedTo: carla.id, status: 'em_andamento' });
-  sendToReview(t4.id, carla);
+  triageTicket(t4.id, 'dev', ana, { devId: carla.id });
+  finishTicket(t4.id, 'Telefone do rodapé atualizado em todas as páginas do site.', carla);
+
+  // t5: ciclo completo — dev corrigiu, suporte validou, solicitante avaliou
+  const t5 = createTicket(group.id, {
+    title: 'Erro ao imprimir certidão no Siscam 9',
+    description: '<p>A impressão sai com a margem cortada.</p>',
+    type: 'Erro', categoryId: desktop.id, systemId: sSiscam9.id, urgency: 'media',
+  }, davi);
+  triageTicket(t5.id, 'dev', ana, { devId: bruno.id });
+  finishTicket(t5.id, 'Corrigida a configuração de margem do modelo de certidão.', bruno);
+  validateTicket(t5.id, true, 'Testado na impressora do balcão — ok.', ana);
+  leaveFeedback(t5.id, { stars: 5, text: 'Atendimento rápido, obrigado!' }, davi);
 
   // --- atendimentos ---------------------------------------------
   const clients = db.filter('clients', (c) => c.groupId === group.id);
@@ -134,10 +152,10 @@ export function seedIfNeeded() {
 
   // --- conversas ------------------------------------------------
   postTicketMessage(t1.id, davi.id, 'Bom dia! O erro começou hoje de manhã.');
-  postTicketMessage(t1.id, bruno.id, 'Bom dia, Davi. Vou verificar a conexão com o servidor.');
+  postTicketMessage(t1.id, ana.id, 'Bom dia, Davi. Seu chamado está na triagem — já encaminhamos.');
   postInternalMessage(group.id, ana.id, 'Pessoal, priorizem os chamados do site hoje.');
-  postInternalMessage(group.id, bruno.id, 'Ok, já peguei o do Siscam 9.');
-  postInternalMessage(group.id, carla.id, 'Time Web: fechei o ajuste do rodapé, podem revisar.', web.id);
+  postInternalMessage(group.id, bruno.id, 'Ok, fico de olho na fila.');
+  postInternalMessage(group.id, carla.id, 'Time Web: fechei o ajuste do rodapé, aguardando validação.', web.id);
 
   markSeeded();
   return { ana, bruno, carla, davi, group };
