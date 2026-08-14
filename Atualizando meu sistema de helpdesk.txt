@@ -1,0 +1,10 @@
+Atualizando meu sistema de helpdesk.
+Por enquanto, quero focar no seu visual, pois necessito de gerar um sistema moderno e bonito.
+
+Analise meu sistema por completo. 
+Identifique como esta o visual atual do projeto.
+
+Re-faça a modelagem do design. Utilize a skill Apple Design para modificar o layout e design do meu sistema.
+Estilize de forma moderna e elegante. Acrescente animações. Pense como um designer apple.
+
+Junto disso, utilize a skill responsive design para tornar o meu sistema responsivo. É muito importante que ele esteja utilizavel pelo celular, pois os clientes utilizarão bastante

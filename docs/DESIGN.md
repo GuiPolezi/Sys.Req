@@ -116,7 +116,7 @@ Desde a **v0.0.5** o papel **pertence à participação no grupo, não à conta*
 | RNF03 | **Autorização por papel** centralizada | Objeto `can` + helpers (`canEditTicket`, `canAssignTickets`…) em `domain.js`; UI e regras usam a mesma fonte |
 | RNF04 | **Auditoria** de ações sensíveis | `logAudit()` chamado em todas as mutações do grupo |
 | RNF05 | **Usabilidade** — feedback claro, confirmações em ações destrutivas | Modais de confirmação informando o que será afetado; 3 avisos p/ apagar grupo |
-| RNF06 | **Responsividade** | Sidebar → drawer ≤860px; grades empilham ≤820px; ajustes finos até 480px; modo "rail" |
+| RNF06 | **Responsividade (mobile-first)** | Tipografia fluida com `clamp()`; tab bar inferior ≤900px; grades empilham ≤860px; alvos de toque ≥44px e inputs de 16px ≤640px (sem zoom no iOS); modais viram bottom-sheets; `safe-area-inset` e `100dvh` |
 | RNF07 | **Portabilidade** — roda só com `npm install && npm run dev` | Vite + React 19, **zero dependências** de UI/gráficos/editor |
 | RNF08 | **Manutenibilidade** — domínio separado da UI | `lib/` (regras) × `pages/` (telas) × `components/` (UI) |
 | RNF09 | **Integridade referencial** amenizada | Remoções tratam órfãos (categoria/sistema/cliente removidos → referências anuladas; membro removido → chamados voltam ao pool) |
@@ -447,5 +447,6 @@ flowchart LR
 | v0.0.4 | Redesign "Aero" (RNF12 — tema claro/escuro), sem mudanças de lógica |
 | v0.0.5 | RC02 (cadastro único), RP23–RP25 (gerentes, permissões, gestão de membros), RCS16 (nº sequencial), RCS19 (DMs), RCS21 (painel personalizável), RCS22 (CSV), RCS24, RPR01–RPR07 (cidades, SLA, workflows, análise técnica) |
 | v0.0.6 | RP21–RP22 (código único + promoção de papéis), RP27 (presença online), aba Visão geral da Equipe, novos widgets do painel |
+| v0.0.7 | Redesign **"Cupertino"** (linguagem Apple): azul de ação único, superfícies parchment/branco com hairlines, CTAs em pílula, tipografia tight fluida, micro-interações spring (`scale(0.96)`, entradas escalonadas), vidro fosco nas barras; **tab bar inferior estilo iOS** e bottom-sheets no mobile (RNF06 reforçado); `prefers-reduced-motion` respeitado — sem mudanças de lógica |
 
 O histórico narrativo completo está no [`SISTEMA.md`](SISTEMA.md#9-histórico-da-evolução).
